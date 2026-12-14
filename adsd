@@ -35,12 +35,12 @@ local Library = {
     BackgroundColor = Color3.fromRGB(20, 20, 20);
     AccentColor = Color3.fromRGB(71, 119, 182);
     OutlineColor = Color3.fromRGB(31, 31, 31);
-    RiskColor = Color3.fromRGB(229, 0, 0),
+    RiskColor = Color3.fromRGB(229, 0, 0);
 
     Black = Color3.new(0, 0, 0);
 
-    Font = Enum.Font.Code,
-    FontSize = 14,
+    Font = Enum.Font.Code;
+    FontSize = 14;
 
     OpenedFrames = {};
     DependencyBoxes = {};
@@ -52,6 +52,13 @@ local Library = {
     WireframeDrag = true;
     UseBlur = false;
     BlurSize = 15;
+
+    -- Background & ColorCorrection theme settings
+    BackgroundTransparency = 0;
+    BackgroundContrast = 0;
+    BackgroundSaturation = 0;
+    BackgroundBrightness = 0;
+    BackgroundEffectsOnlyWhenOpen = true;
 
     -- Snowfall settings
     SnowEnabled = true;
@@ -72,28 +79,81 @@ local Library = {
 
 Library.KeyPickerList = {};
 
-Library.BlurEffect = Instance.new("BlurEffect")
-Library.BlurEffect.Name = "LinoriaBlur"
-Library.BlurEffect.Size = 0
-Library.BlurEffect.Enabled = false
-pcall(function() Library.BlurEffect.Parent = Lighting end)
+Library.BlurEffect = Instance.new("BlurEffect");
+Library.BlurEffect.Name = "LinoriaBlur";
+Library.BlurEffect.Size = 0;
+Library.BlurEffect.Enabled = false;
+pcall(function() Library.BlurEffect.Parent = Lighting end);
+
+Library.ColorCorrection = Instance.new("ColorCorrectionEffect");
+Library.ColorCorrection.Name = "GlowWareColorCorrection";
+Library.ColorCorrection.Contrast = 0;
+Library.ColorCorrection.Saturation = 0;
+Library.ColorCorrection.Brightness = 0;
+Library.ColorCorrection.Enabled = false;
+pcall(function() Library.ColorCorrection.Parent = Lighting end);
+
+function Library:UpdateVisualEffects()
+    local active = (not Library.BackgroundEffectsOnlyWhenOpen) or Library.Toggled;
+
+    if Library.BlurEffect then
+        local shouldBlur = Library.UseBlur and active and (Library.BlurSize > 0);
+        Library.BlurEffect.Enabled = shouldBlur;
+        TweenService:Create(
+            Library.BlurEffect,
+            TweenInfo.new(0.2, Enum.EasingStyle.Linear),
+            { Size = shouldBlur and Library.BlurSize or 0 }
+        ):Play();
+    end
+
+    if Library.ColorCorrection then
+        local hasAdjust = active and (
+            math.abs(Library.BackgroundContrast or 0) > 0.001 or
+            math.abs(Library.BackgroundSaturation or 0) > 0.001 or
+            math.abs(Library.BackgroundBrightness or 0) > 0.001
+        );
+        Library.ColorCorrection.Enabled = hasAdjust;
+        TweenService:Create(
+            Library.ColorCorrection,
+            TweenInfo.new(0.2, Enum.EasingStyle.Linear),
+            {
+                Contrast   = active and (Library.BackgroundContrast or 0) or 0,
+                Saturation = active and (Library.BackgroundSaturation or 0) or 0,
+                Brightness = active and (Library.BackgroundBrightness or 0) or 0,
+            }
+        ):Play();
+    end
+end
 
 function Library:UpdateBlur()
-    if Library.UseBlur then
-        if Library.Toggled then
-            Library.BlurEffect.Enabled = true
-            TweenService:Create(Library.BlurEffect, TweenInfo.new(0.2, Enum.EasingStyle.Linear), {Size = Library.BlurSize}):Play()
-        end
-    else
-        local tween = TweenService:Create(Library.BlurEffect, TweenInfo.new(0.2, Enum.EasingStyle.Linear), {Size = 0})
-        tween:Play()
-    
-        task.delay(0.2, function()
-            if not Library.UseBlur then
-                Library.BlurEffect.Enabled = false
-            end
-        end)
-    end
+    Library:UpdateVisualEffects();
+end
+
+function Library:SetBackgroundTransparency(Value)
+    Library.BackgroundTransparency = math.clamp(tonumber(Value) or 0, 0, 1);
+    Library:UpdateColorsUsingRegistry();
+end
+
+function Library:SetBlurAmount(Value)
+    local num = math.clamp(tonumber(Value) or 0, 0, 50);
+    Library.BlurSize = num;
+    Library.UseBlur = num > 0;
+    Library:UpdateVisualEffects();
+end
+
+function Library:SetContrast(Value)
+    Library.BackgroundContrast = math.clamp(tonumber(Value) or 0, -10, 10);
+    Library:UpdateVisualEffects();
+end
+
+function Library:SetSaturation(Value)
+    Library.BackgroundSaturation = math.clamp(tonumber(Value) or 0, -10, 10);
+    Library:UpdateVisualEffects();
+end
+
+function Library:SetBrightness(Value)
+    Library.BackgroundBrightness = math.clamp(tonumber(Value) or 0, -1, 1);
+    Library:UpdateVisualEffects();
 end
 
 function Library:SetFontSize(Size)
@@ -248,7 +308,6 @@ function Library:MakeDraggable(Instance, Cutoff, IsWindow)
             local Wireframe = nil
             local ChangedConn, EndedConn
 
-            -- Create the wireframe immediately upon clicking
             if IsWindow and Library.WireframeDrag then
                 Wireframe = Library:Create("Frame", {
                     Size = Instance.Size,
@@ -327,21 +386,21 @@ function Library:MakeResizable(Instance, MinSize, MaxSize)
         Parent = Instance,
     })
 
-local GripIcon = Library:CreateLabel({
-    BackgroundTransparency = 1,
-    Size = UDim2.fromOffset(16, 16),
-    Position = UDim2.new(1, 0, 1, 0),
-    AnchorPoint = Vector2.new(1, 1),
-    Text = '◢',
-    TextColor3 = Library.AccentColor, -- Line 329: Changed from Library.OutlineColor
-    TextSize = Library.FontSize + 2,
-    ZIndex = 26,
-    Parent = Grip,
-})
+    local GripIcon = Library:CreateLabel({
+        BackgroundTransparency = 1,
+        Size = UDim2.fromOffset(16, 16),
+        Position = UDim2.new(1, 0, 1, 0),
+        AnchorPoint = Vector2.new(1, 1),
+        Text = '◢',
+        TextColor3 = Library.AccentColor,
+        TextSize = Library.FontSize + 2,
+        ZIndex = 26,
+        Parent = Grip,
+    })
 
-Library:AddToRegistry(GripIcon, {
-    TextColor3 = 'AccentColor', -- Line 335: Changed from 'OutlineColor'
-})
+    Library:AddToRegistry(GripIcon, {
+        TextColor3 = 'AccentColor',
+    })
 
     Grip.InputBegan:Connect(function(Input)
         if Input.UserInputType ~= Enum.UserInputType.MouseButton1
@@ -572,14 +631,22 @@ function Library:RemoveFromRegistry(Instance)
 end;
 
 function Library:UpdateColorsUsingRegistry()
+    local bgTrans = math.clamp(Library.BackgroundTransparency or 0, 0, 1);
+
     for Idx, Object in next, Library.Registry do
-        for Property, ColorIdx in next, Object.Properties do
-            if type(ColorIdx) == 'string' then
-                Object.Instance[Property] = Library[ColorIdx];
-            elseif type(ColorIdx) == 'function' then
-                Object.Instance[Property] = ColorIdx()
+        if Object.Instance and Object.Instance.Parent then
+            for Property, ColorIdx in next, Object.Properties do
+                if type(ColorIdx) == 'string' then
+                    Object.Instance[Property] = Library[ColorIdx];
+                elseif type(ColorIdx) == 'function' then
+                    Object.Instance[Property] = ColorIdx()
+                end
+            end;
+
+            if Object.Instance:IsA("GuiObject") and Object.Properties.BackgroundColor3 == 'BackgroundColor' then
+                Object.Instance.BackgroundTransparency = bgTrans;
             end
-        end;
+        end
     end;
 end;
 
@@ -599,6 +666,10 @@ function Library:Unload()
     
     if Library.BlurEffect then
         Library.BlurEffect:Destroy()
+    end
+
+    if Library.ColorCorrection then
+        Library.ColorCorrection:Destroy()
     end
 
     ScreenGui:Destroy()
@@ -1074,7 +1145,6 @@ do
                 ColorPicker:SetValueRGB(Library.ColorClipboard)
             end)
 
-
             ContextMenu:AddOption('Copy HEX', function()
                 pcall(setclipboard, ColorPicker.Value:ToHex())
                 Library:Notify('Copied hex code to clipboard!', 2)
@@ -1084,7 +1154,6 @@ do
                 pcall(setclipboard, table.concat({ math.floor(ColorPicker.Value.R * 255), math.floor(ColorPicker.Value.G * 255), math.floor(ColorPicker.Value.B * 255) }, ', '))
                 Library:Notify('Copied RGB values to clipboard!', 2)
             end)
-
         end
 
         Library:AddToRegistry(PickerFrameInner, { BackgroundColor3 = 'BackgroundColor'; BorderColor3 = 'OutlineColor'; });
@@ -2336,11 +2405,11 @@ do
     end;
 
     function Funcs:AddSlider(Idx, Info)
-        assert(Info.Default, 'AddSlider: Missing default value.');
+        assert(Info.Default ~= nil, 'AddSlider: Missing default value.');
         assert(Info.Text, 'AddSlider: Missing slider text.');
-        assert(Info.Min, 'AddSlider: Missing minimum value.');
-        assert(Info.Max, 'AddSlider: Missing maximum value.');
-        assert(Info.Rounding, 'AddSlider: Missing rounding value.');
+        assert(Info.Min ~= nil, 'AddSlider: Missing minimum value.');
+        assert(Info.Max ~= nil, 'AddSlider: Missing maximum value.');
+        assert(Info.Rounding ~= nil, 'AddSlider: Missing rounding value.');
         local Slider = {
             Value = Info.Default;
             Min = Info.Min;
@@ -2454,7 +2523,6 @@ do
             if Slider.Rounding == 0 then
                 return math.floor(Value);
             end;
-
 
             return tonumber(string.format('%.' .. Slider.Rounding .. 'f', Value))
         end;
@@ -3424,20 +3492,17 @@ function Library:CreateWindow(...)
     Library:AddToRegistry(MapNameLabel, {
         TextColor3 = 'AccentColor';
     });
-task.spawn(function()
-    if not MapNameLabel then return end
+    task.spawn(function()
+        if not MapNameLabel then return end
 
-    -- Set the initial text
-    MapNameLabel.Text = "RIVALS"
+        MapNameLabel.Text = "RIVALS"
 
-    -- Whenever the game tries to change the text, instantly set it back
-    MapNameLabel:GetPropertyChangedSignal("Text"):Connect(function()
-        if MapNameLabel.Text ~= "RIVALS" then
-            MapNameLabel.Text = "RIVALS"
-        end
+        MapNameLabel:GetPropertyChangedSignal("Text"):Connect(function()
+            if MapNameLabel.Text ~= "RIVALS" then
+                MapNameLabel.Text = "RIVALS"
+            end
+        end)
     end)
-end)
-
 
     local TabBarOuter = Library:Create('Frame', {
         BackgroundColor3 = Library.BackgroundColor;
@@ -3895,6 +3960,98 @@ end)
             return Tab:AddTabbox({ Name = Name, Side = 2; });
         end;
 
+        function Tab:AddBackgroundControls(Info)
+            Info = Info or {};
+            local Groupbox = self;
+
+            local ColorLabel = Groupbox:AddLabel(Info.ColorText or 'Background Color');
+            ColorLabel:AddColorPicker(Info.ColorIdx or 'BackgroundThemeColor', {
+                Default = Info.DefaultColor or Library.BackgroundColor,
+                Title = Info.ColorTitle or 'Background Color',
+                Callback = function(Color)
+                    Library.BackgroundColor = Color;
+                    Library:UpdateColorsUsingRegistry();
+                    if Info.ColorCallback then
+                        Library:SafeCallback(Info.ColorCallback, Color);
+                    end
+                end
+            });
+
+            local Row1Col1, Row1Col2 = Groupbox:AddRow(2);
+
+            Row1Col1:AddSlider(Info.TransparencyIdx or 'BackgroundTransparency', {
+                Text = Info.TransparencyText or 'Transparency',
+                Default = Info.DefaultTransparency or 0.7,
+                Min = 0,
+                Max = 1,
+                Rounding = 1,
+                Callback = function(Value)
+                    Library:SetBackgroundTransparency(Value);
+                    if Info.TransparencyCallback then
+                        Library:SafeCallback(Info.TransparencyCallback, Value);
+                    end
+                end
+            });
+
+            Row1Col2:AddSlider(Info.BlurIdx or 'BackgroundBlur', {
+                Text = Info.BlurText or 'Blur',
+                Default = Info.DefaultBlur or 15,
+                Min = 0,
+                Max = 50,
+                Rounding = 0,
+                Callback = function(Value)
+                    Library:SetBlurAmount(Value);
+                    if Info.BlurCallback then
+                        Library:SafeCallback(Info.BlurCallback, Value);
+                    end
+                end
+            });
+
+            local Row2Col1, Row2Col2 = Groupbox:AddRow(2);
+
+            Row2Col1:AddSlider(Info.ContrastIdx or 'BackgroundContrast', {
+                Text = Info.ContrastText or 'Contrast',
+                Default = Info.DefaultContrast or 0,
+                Min = 0,
+                Max = 10,
+                Rounding = 0,
+                Callback = function(Value)
+                    Library:SetContrast(Value);
+                    if Info.ContrastCallback then
+                        Library:SafeCallback(Info.ContrastCallback, Value);
+                    end
+                end
+            });
+
+            Row2Col2:AddSlider(Info.SaturationIdx or 'BackgroundSaturation', {
+                Text = Info.SaturationText or 'Saturation',
+                Default = Info.DefaultSaturation or 0,
+                Min = 0,
+                Max = 10,
+                Rounding = 0,
+                Callback = function(Value)
+                    Library:SetSaturation(Value);
+                    if Info.SaturationCallback then
+                        Library:SafeCallback(Info.SaturationCallback, Value);
+                    end
+                end
+            });
+
+            Groupbox:AddSlider(Info.BrightnessIdx or 'BackgroundBrightness', {
+                Text = Info.BrightnessText or 'Brightness',
+                Default = Info.DefaultBrightness or 0,
+                Min = 0,
+                Max = 1,
+                Rounding = 1,
+                Callback = function(Value)
+                    Library:SetBrightness(Value);
+                    if Info.BrightnessCallback then
+                        Library:SafeCallback(Info.BrightnessCallback, Value);
+                    end
+                end
+            });
+        end;
+
         TabButton.InputBegan:Connect(function(Input)
             if (Input.UserInputType == Enum.UserInputType.MouseButton1 or Input.UserInputType == Enum.UserInputType.Touch) then
                 Tab:ShowTab();
@@ -3957,18 +4114,7 @@ end)
                 CursorOutline:Remove();
             end);
         end;
-        if Library.UseBlur then
-            if Library.Toggled then
-                Library.BlurEffect.Enabled = true
-                Library.BlurEffect.Size = Library.BlurSize
-            else
-                Library.BlurEffect.Size = 0
-                Library.BlurEffect.Enabled = false
-            end
-        else
-            Library.BlurEffect.Size = 0
-            Library.BlurEffect.Enabled = false
-        end
+        Library:UpdateVisualEffects();
     end
 
     Library:GiveSignal(InputService.InputBegan:Connect(function(Input, Processed)
