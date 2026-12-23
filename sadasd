@@ -1,7 +1,8 @@
--- Glow-Ware UI Library (Slate Graphite + Snowfall + Exact Wireframe + Quarter-Circle Resize + Hover-Guarded Toggles)
+-- Glow-Ware UI Library (Slate Graphite + Snowfall + Exact Wireframe + Quarter-Circle Resize + Hover-Guarded Toggles + Game Detector)
 local InputService = game:GetService('UserInputService');
 local TextService = game:GetService('TextService');
 local GuiService = game:GetService('GuiService');
+local MarketplaceService = game:GetService('MarketplaceService');
 local CoreGui = game:GetService('CoreGui');
 local Teams = game:GetService('Teams');
 local Players = game:GetService('Players');
@@ -56,6 +57,7 @@ local Library = {
     MenuOpen = false;
     SnowDensity = 55;
     NotifyOnError = true;
+    GameName = nil;
 
     Signals = {};
     ScreenGui = ScreenGui;
@@ -2861,6 +2863,22 @@ function Library:Notify(Text, Time)
     end);
 end;
 
+local function GetCurrentGameName()
+    if type(Library.GameName) == 'string' and Library.GameName ~= '' then
+        return Library.GameName;
+    end;
+
+    local ok, info = pcall(function()
+        return MarketplaceService:GetProductInfoAsync(game.PlaceId);
+    end);
+
+    if ok and type(info) == 'table' and type(info.Name) == 'string' and info.Name ~= '' then
+        return info.Name;
+    end;
+
+    return 'Place ' .. tostring(game.PlaceId);
+end;
+
 function Library:CreateWindow(...)
     local Arguments = { ... };
     local Config = { AnchorPoint = Vector2.zero };
@@ -2931,15 +2949,52 @@ function Library:CreateWindow(...)
 
     Library:AddToRegistry(HeaderAccent, { BackgroundColor3 = 'AccentColor'; });
 
+    -- Centered title
     local WindowLabel = Library:CreateLabel({
-        Position = UDim2.new(0, 0, 0, 2);
-        Size = UDim2.new(1, 0, 0, 24);
+        Position = UDim2.new(0, 120, 0, 2);
+        Size = UDim2.new(1, -240, 0, 24);
         Text = Config.Title or '';
         TextSize = 15;
         TextXAlignment = Enum.TextXAlignment.Center;
         ZIndex = 3;
         Parent = Inner;
     });
+
+    -- Top-right detected game label
+    local GameLabel = Library:CreateLabel({
+        Position = UDim2.new(1, -180, 0, 2);
+        Size = UDim2.new(0, 168, 0, 24);
+        Text = Config.GameName or 'Detecting...';
+        TextColor3 = Library.MutedTextColor;
+        TextSize = 13;
+        TextTruncate = Enum.TextTruncate.AtEnd;
+        TextXAlignment = Enum.TextXAlignment.Right;
+        ZIndex = 3;
+        Parent = Inner;
+    });
+    Library:RemoveFromRegistry(GameLabel);
+    Library:AddToRegistry(GameLabel, { TextColor3 = 'MutedTextColor'; });
+
+    function Window:SetGameName(Name)
+        Library.GameName = tostring(Name or '');
+        GameLabel.Text = Library.GameName;
+    end;
+
+    function Library:RefreshGameName()
+        task.spawn(function()
+            local detected = GetCurrentGameName();
+            Library.GameName = detected;
+            if GameLabel and GameLabel.Parent then
+                GameLabel.Text = detected;
+            end;
+        end);
+    end;
+
+    if Config.GameName then
+        Window:SetGameName(Config.GameName);
+    else
+        Library:RefreshGameName();
+    end;
 
     local MainSectionOuter = Library:Create('Frame', {
         BackgroundColor3 = Library.BackgroundColor;
