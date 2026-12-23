@@ -1,4 +1,4 @@
--- Glow-Ware UI Library (Slate Graphite + Snowfall + Exact Wireframe + Resize + Hover-Guarded Toggles)
+-- Glow-Ware UI Library (Slate Graphite + Snowfall + Exact Wireframe + Quarter-Circle Resize + Hover-Guarded Toggles)
 local InputService = game:GetService('UserInputService');
 local TextService = game:GetService('TextService');
 local GuiService = game:GetService('GuiService');
@@ -2965,32 +2965,64 @@ function Library:CreateWindow(...)
     Library:ApplyBorder(TabContainer, 'OutlineColor', 1, 0.35);
     Library:AddToRegistry(TabContainer, { BackgroundColor3 = 'MainColor'; BorderColor3 = 'OutlineColor'; });
 
-    -- Exact Wireframe Resize Handle (bottom-right)
-    local ResizeHandle = Library:Create('TextButton', {
+    -- Quarter-circle corner resize handle (matches screenshot)
+    local ResizeClip = Library:Create('Frame', {
         Name = 'ResizeHandle';
-        Text = '';
-        AutoButtonColor = false;
-        BackgroundColor3 = Library.ElevatedColor;
-        BorderColor3 = Library.OutlineColor;
-        Position = UDim2.new(1, -18, 1, -18);
-        Size = UDim2.fromOffset(18, 18);
+        AnchorPoint = Vector2.new(1, 1);
+        BackgroundTransparency = 1;
+        BorderSizePixel = 0;
+        ClipsDescendants = true;
+        Position = UDim2.new(1, 0, 1, 0);
+        Size = UDim2.fromOffset(22, 22);
+        Active = true;
         ZIndex = 50;
         Parent = Outer;
     });
-    Library:ApplyCorner(ResizeHandle, 3);
-    Library:ApplyBorder(ResizeHandle, 'OutlineColor', 1, 0.35);
-    Library:AddToRegistry(ResizeHandle, { BackgroundColor3 = 'ElevatedColor'; BorderColor3 = 'OutlineColor'; });
 
-    Library:CreateLabel({
-        Size = UDim2.fromScale(1, 1);
-        Text = '◢';
-        TextSize = 14;
-        TextColor3 = Library.AccentColor;
+    -- Offset circle so only the bottom-right quadrant is visible inside ResizeClip
+    local ResizeWedge = Library:Create('Frame', {
+        Name = 'ResizeWedge';
+        BackgroundColor3 = Color3.fromRGB(71, 119, 182);
+        BackgroundTransparency = 0.32;
+        BorderSizePixel = 0;
+        Position = UDim2.fromOffset(0, 0);
+        Size = UDim2.fromOffset(44, 44);
         ZIndex = 51;
-        Parent = ResizeHandle;
+        Parent = ResizeClip;
+    });
+    Library:ApplyCorner(ResizeWedge, 22);
+
+    Library:Create('UIGradient', {
+        Color = ColorSequence.new({
+            ColorSequenceKeypoint.new(0, Color3.fromRGB(255, 255, 255));
+            ColorSequenceKeypoint.new(1, Color3.fromRGB(165, 182, 205));
+        });
+        Rotation = 135;
+        Parent = ResizeWedge;
     });
 
-    ResizeHandle.InputBegan:Connect(function(Input)
+    local ResizeStroke = Library:Create('UIStroke', {
+        Color = Library.AccentColor;
+        Thickness = 1;
+        Transparency = 0.45;
+        ApplyStrokeMode = Enum.ApplyStrokeMode.Border;
+        Parent = ResizeWedge;
+    });
+    Library:AddToRegistry(ResizeStroke, { Color = 'AccentColor'; });
+
+    ResizeClip.MouseEnter:Connect(function()
+        TweenService:Create(ResizeWedge, TweenInfo.new(0.12, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
+            BackgroundTransparency = 0.16;
+        }):Play();
+    end);
+
+    ResizeClip.MouseLeave:Connect(function()
+        TweenService:Create(ResizeWedge, TweenInfo.new(0.12, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
+            BackgroundTransparency = 0.32;
+        }):Play();
+    end);
+
+    ResizeClip.InputBegan:Connect(function(Input)
         if Input.UserInputType ~= Enum.UserInputType.MouseButton1
             and Input.UserInputType ~= Enum.UserInputType.Touch then
             return;
