@@ -1,5 +1,5 @@
 -- Glow-Ware UI Library (Slate Graphite + Snowfall + Exact Wireframe + Quarter-Circle Resize + Hover-Guarded Toggles + Game Detector + Backdrop Dim)
--- Zero-lag toggle + exclusive custom Drawing cursor when open, normal cursor when closed + flat sliders + DualSlider
+-- Zero-lag toggle + ImageLabel arrow cursor when open, normal cursor when closed + flat sliders + DualSlider
 -- Enhanced KeyPickers (Copy config context menu, auto-sizing pill, hover animations) + Toggle-matched hover animations on Dropdowns & Sliders
 local InputService = game:GetService('UserInputService');
 local TextService = game:GetService('TextService');
@@ -4044,53 +4044,66 @@ function Library:CreateWindow(...)
 		Parent = ScreenGui;
 	});
 
-	local Toggled = false;
-	local CursorConn = nil;
-	local IconGuardConn = nil;
-	local CursorTri, CursorOutlineTri = nil, nil;
-	local SavedMouseIcon = nil;
+	local ARROW_IMAGE = 'rbxassetid://4292970642';
 
-	local function SetDrawingCursorVisible(Visible)
-		if CursorTri then
-			pcall(function() CursorTri.Visible = Visible; end);
-		end;
-		if CursorOutlineTri then
-			pcall(function() CursorOutlineTri.Visible = Visible; end);
-		end;
+	local function CreateCursorArrow(SizePx, ZIndex)
+		return Library:Create('ImageLabel', {
+			Name = ZIndex == 99 and 'GlowWare_CursorOutline' or 'GlowWare_CursorArrow';
+			BackgroundTransparency = 1;
+			Image = ARROW_IMAGE;
+			Rotation = -45;
+			Size = UDim2.fromOffset(SizePx, SizePx);
+			ZIndex = ZIndex;
+			Visible = false;
+			Parent = ScreenGui;
+		});
 	end;
 
-	local function ForceHideSystemCursor()
-		if InputService.MouseIconEnabled then
-			InputService.MouseIconEnabled = false;
-		end;
-		if Mouse.Icon ~= '' then
-			pcall(function() Mouse.Icon = ''; end);
-		end;
+	local CursorOutline = CreateCursorArrow(19, 99);
+	CursorOutline.ImageColor3 = Color3.new(0, 0, 0);
+
+	local CursorArrow = CreateCursorArrow(17, 100);
+	CursorArrow.ImageColor3 = Library.AccentColor;
+	Library:AddToRegistry(CursorArrow, { ImageColor3 = 'AccentColor'; });
+
+	local Toggled = false;
+	local CursorMoveConn = nil;
+	local IconGuardConn = nil;
+	local SavedMouseIconEnabled = nil;
+	local SavedMouseIcon = nil;
+
+	local function PlaceCursor(Point)
+		local Inset = GetGuiInsetOffset();
+		local X = Point.X - Inset.X;
+		local Y = Point.Y - Inset.Y;
+		CursorArrow.Position = UDim2.fromOffset(X, Y - 1);
+		CursorOutline.Position = UDim2.fromOffset(X - 1, Y - 2);
 	end;
 
 	local function SetCustomCursorEnabled(Enabled)
 		if Enabled then
+			if SavedMouseIconEnabled == nil then
+				SavedMouseIconEnabled = InputService.MouseIconEnabled;
+			end;
 			if SavedMouseIcon == nil then
 				SavedMouseIcon = Mouse.Icon;
 			end;
 
-			ForceHideSystemCursor();
+			CursorOutline.Visible = true;
+			CursorArrow.Visible = true;
+			CursorArrow.ImageColor3 = Library.AccentColor;
+			PlaceCursor(InputService:GetMouseLocation());
 
-			if Drawing then
-				if not CursorTri then
-					CursorTri = Drawing.new('Triangle');
-					CursorTri.Thickness = 2;
-					CursorTri.Filled = true;
-					CursorTri.ZIndex = 10000;
-				end;
-				if not CursorOutlineTri then
-					CursorOutlineTri = Drawing.new('Triangle');
-					CursorOutlineTri.Thickness = 2.25;
-					CursorOutlineTri.Filled = false;
-					CursorOutlineTri.Color = Color3.new(0, 0, 0);
-					CursorOutlineTri.ZIndex = 10001;
-				end;
-				SetDrawingCursorVisible(true);
+			if not CursorMoveConn then
+				CursorMoveConn = InputService.InputChanged:Connect(function(Input)
+					if Toggled and Input.UserInputType == Enum.UserInputType.MouseMovement then
+						PlaceCursor(Vector2.new(Input.Position.X, Input.Position.Y));
+					end;
+				end);
+			end;
+
+			if InputService.MouseIconEnabled then
+				InputService.MouseIconEnabled = false;
 			end;
 
 			if not IconGuardConn then
@@ -4100,52 +4113,29 @@ function Library:CreateWindow(...)
 					end;
 				end);
 			end;
-
-			if not CursorConn then
-				CursorConn = RenderStepped:Connect(function()
-					if not Toggled then
-						SetDrawingCursorVisible(false);
-						return;
-					end;
-
-					ForceHideSystemCursor();
-
-					if CursorTri then
-						local mPos = InputService:GetMouseLocation();
-						-- Same reach (~16px) as before, slightly wider base/spread so it reads fatter
-						local a = Vector2.new(mPos.X, mPos.Y);
-						local b = Vector2.new(mPos.X + 16, mPos.Y + 9);
-						local c = Vector2.new(mPos.X + 9, mPos.Y + 16);
-
-						CursorTri.Color = Library.AccentColor;
-						CursorTri.Visible = true;
-						CursorTri.PointA, CursorTri.PointB, CursorTri.PointC = a, b, c;
-
-						if CursorOutlineTri then
-							CursorOutlineTri.Visible = true;
-							CursorOutlineTri.PointA, CursorOutlineTri.PointB, CursorOutlineTri.PointC = a, b, c;
-						end;
-					end;
-				end);
-			end;
 		else
-			if CursorConn then
-				CursorConn:Disconnect();
-				CursorConn = nil;
+			if CursorMoveConn then
+				CursorMoveConn:Disconnect();
+				CursorMoveConn = nil;
 			end;
 			if IconGuardConn then
 				IconGuardConn:Disconnect();
 				IconGuardConn = nil;
 			end;
 
-			SetDrawingCursorVisible(false);
+			CursorOutline.Visible = false;
+			CursorArrow.Visible = false;
 
-			InputService.MouseIconEnabled = true;
+			if SavedMouseIconEnabled ~= nil then
+				InputService.MouseIconEnabled = SavedMouseIconEnabled;
+				SavedMouseIconEnabled = nil;
+			else
+				InputService.MouseIconEnabled = true;
+			end;
+
 			if SavedMouseIcon ~= nil then
 				pcall(function() Mouse.Icon = SavedMouseIcon; end);
 				SavedMouseIcon = nil;
-			else
-				pcall(function() Mouse.Icon = ''; end);
 			end;
 		end;
 	end;
@@ -4153,13 +4143,14 @@ function Library:CreateWindow(...)
 	Library._CleanupCursor = function()
 		Toggled = false;
 		SetCustomCursorEnabled(false);
-		if CursorTri then
-			pcall(function() CursorTri:Remove(); end);
-			CursorTri = nil;
+		Library:RemoveFromRegistry(CursorArrow);
+		if CursorArrow then
+			CursorArrow:Destroy();
+			CursorArrow = nil;
 		end;
-		if CursorOutlineTri then
-			pcall(function() CursorOutlineTri:Remove(); end);
-			CursorOutlineTri = nil;
+		if CursorOutline then
+			CursorOutline:Destroy();
+			CursorOutline = nil;
 		end;
 	end;
 
