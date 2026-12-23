@@ -1905,7 +1905,7 @@ do
         });
 
         Library:ApplyCorner(ToggleInner, 3);
-        Library:ApplyBorder(ToggleInner, 'OutlineColor', 1, 0.35);
+        local ToggleStroke = Library:ApplyBorder(ToggleInner, 'OutlineColor', 1, 0.35);
         Library:AddToRegistry(ToggleInner, { BackgroundColor3 = 'ElevatedColor'; BorderColor3 = 'OutlineColor'; });
 
         local ToggleLabel = Library:CreateLabel({
@@ -1941,24 +1941,53 @@ do
             end;
         end);
 
-        Library:OnHighlight(ToggleRegion, ToggleOuter, { BorderColor3 = 'AccentColor' }, { BorderColor3 = 'Black' });
+        local HoveringToggle = false;
 
         function Toggle:UpdateColors() Toggle:Display(); end;
 
         if type(Info.Tooltip) == 'string' then Library:AddToolTip(Info.Tooltip, ToggleRegion); end;
 
         function Toggle:Display()
-            local TargetColor = Toggle.Value and Library.AccentColor or Library.ElevatedColor;
-            local TargetBorder = Toggle.Value and Library.AccentColorDark or Library.OutlineColor;
+            local BaseFill = Toggle.Value and Library.AccentColor or Library.ElevatedColor;
+            local TargetColor = HoveringToggle and Library:GetLighterColor(BaseFill, Toggle.Value and 1.15 or 1.35) or BaseFill;
+            local TargetBorder = (Toggle.Value or HoveringToggle) and Library.AccentColor or Library.OutlineColor;
 
-            TweenService:Create(ToggleInner, TweenInfo.new(0.14, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
+            TweenService:Create(ToggleInner, TweenInfo.new(0.12, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
                 BackgroundColor3 = TargetColor;
                 BorderColor3 = TargetBorder;
             }):Play();
 
+            TweenService:Create(ToggleStroke, TweenInfo.new(0.12, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
+                Color = TargetBorder;
+                Transparency = HoveringToggle and 0.05 or 0.35;
+            }):Play();
+
+            TweenService:Create(ToggleLabel, TweenInfo.new(0.12, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
+                Position = UDim2.new(1, HoveringToggle and 10 or 8, 0, 0);
+            }):Play();
+
+            if Toggle.Risky then
+                ToggleLabel.TextColor3 = HoveringToggle and Library:GetLighterColor(Library.RiskColor, 1.15) or Library.RiskColor;
+            else
+                ToggleLabel.TextColor3 = HoveringToggle and Library:GetLighterColor(Library.FontColor, 1.05) or Library.FontColor;
+            end;
+
             Library.RegistryMap[ToggleInner].Properties.BackgroundColor3 = Toggle.Value and 'AccentColor' or 'ElevatedColor';
             Library.RegistryMap[ToggleInner].Properties.BorderColor3 = Toggle.Value and 'AccentColorDark' or 'OutlineColor';
         end;
+
+        ToggleRegion.MouseEnter:Connect(function()
+            if Library:MouseIsOverOpenedFrame() then return; end;
+            HoveringToggle = true;
+            ToggleOuter.BorderColor3 = Library.AccentColor;
+            Toggle:Display();
+        end);
+
+        ToggleRegion.MouseLeave:Connect(function()
+            HoveringToggle = false;
+            ToggleOuter.BorderColor3 = Library.Black;
+            Toggle:Display();
+        end);
 
         function Toggle:OnChanged(Func) Toggle.Changed = Func; Func(Toggle.Value); end;
 
@@ -2903,11 +2932,11 @@ function Library:CreateWindow(...)
     Library:AddToRegistry(HeaderAccent, { BackgroundColor3 = 'AccentColor'; });
 
     local WindowLabel = Library:CreateLabel({
-        Position = UDim2.new(0, 12, 0, 2);
-        Size = UDim2.new(1, -24, 0, 24);
+        Position = UDim2.new(0, 0, 0, 2);
+        Size = UDim2.new(1, 0, 0, 24);
         Text = Config.Title or '';
         TextSize = 15;
-        TextXAlignment = Enum.TextXAlignment.Left;
+        TextXAlignment = Enum.TextXAlignment.Center;
         ZIndex = 3;
         Parent = Inner;
     });
@@ -2937,13 +2966,23 @@ function Library:CreateWindow(...)
 
     Library:AddToRegistry(MainSectionInner, { BackgroundColor3 = 'BackgroundColor'; });
 
-    local TabArea = Library:Create('Frame', {
+    local TabArea = Library:Create('ScrollingFrame', {
         BackgroundTransparency = 1;
+        BorderSizePixel = 0;
         Position = UDim2.new(0, 8, 0, 8);
-        Size = UDim2.new(1, -16, 0, 24);
+        Size = UDim2.new(1, -16, 0, 26);
+        CanvasSize = UDim2.new(0, 0, 0, 0);
+        AutomaticCanvasSize = Enum.AutomaticSize.X;
+        ScrollingDirection = Enum.ScrollingDirection.X;
+        BottomImage = '';
+        TopImage = '';
+        ScrollBarThickness = 2;
+        ScrollBarImageColor3 = Library.OutlineColor;
         ZIndex = 2;
         Parent = MainSectionInner;
     });
+
+    Library:AddToRegistry(TabArea, { ScrollBarImageColor3 = 'OutlineColor'; });
 
     local TabListLayout = Library:Create('UIListLayout', {
         Padding = UDim.new(0, Config.TabPadding);
@@ -2952,11 +2991,15 @@ function Library:CreateWindow(...)
         Parent = TabArea;
     });
 
+    TabListLayout:GetPropertyChangedSignal('AbsoluteContentSize'):Connect(function()
+        TabArea.CanvasSize = UDim2.fromOffset(TabListLayout.AbsoluteContentSize.X, 0);
+    end);
+
     local TabContainer = Library:Create('Frame', {
         BackgroundColor3 = Library.MainColor;
         BorderColor3 = Library.OutlineColor;
-        Position = UDim2.new(0, 8, 0, 34);
-        Size = UDim2.new(1, -16, 1, -42);
+        Position = UDim2.new(0, 8, 0, 36);
+        Size = UDim2.new(1, -16, 1, -44);
         ZIndex = 3;
         Parent = MainSectionInner;
     });
@@ -3103,7 +3146,7 @@ function Library:CreateWindow(...)
         local TabButton = Library:Create('Frame', {
             BackgroundColor3 = Library.BackgroundColor;
             BorderColor3 = Library.OutlineColor;
-            Size = UDim2.new(0, TabButtonWidth + 18, 1, 0);
+            Size = UDim2.new(0, TabButtonWidth + 18, 1, -3);
             ZIndex = 2;
             Parent = TabArea;
         });
