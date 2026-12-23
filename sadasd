@@ -1,5 +1,4 @@
 -- Glow-Ware UI Library (Slate Graphite + Snowfall + Exact Wireframe + Quarter-Circle Resize + Hover-Guarded Toggles + Game Detector + Backdrop Dim)
--- Zero-lag toggle + stable single custom Drawing cursor
 local InputService = game:GetService('UserInputService');
 local TextService = game:GetService('TextService');
 local GuiService = game:GetService('GuiService');
@@ -555,12 +554,12 @@ end;
 
 function Library:SetBackdropEnabled(Enabled)
 	Library.BackdropEnabled = not not Enabled;
-	RefreshBackdropVisibility(0.12);
+	RefreshBackdropVisibility(0.15);
 end;
 
 function Library:SetBackdropTransparency(Value)
 	Library.BackdropTransparency = math.clamp(tonumber(Value) or 0.42, 0, 0.95);
-	RefreshBackdropVisibility(0.12);
+	RefreshBackdropVisibility(0.15);
 end;
 
 local function CreateSnowflake(RandomY)
@@ -628,9 +627,7 @@ table.insert(Library.Signals, RenderStepped:Connect(function(Delta)
 	if not SnowLayer.Visible or #Library.SnowParticles == 0 then return; end;
 
 	SnowElapsed = SnowElapsed + Delta;
-	local Cam = workspace.CurrentCamera;
-	local ViewX = Cam and Cam.ViewportSize.X or 1920;
-	local ViewY = Cam and Cam.ViewportSize.Y or 1080;
+	local Viewport = workspace.CurrentCamera and workspace.CurrentCamera.ViewportSize or Vector2.new(1920, 1080);
 
 	for i = 1, #Library.SnowParticles do
 		local Flake = Library.SnowParticles[i];
@@ -638,9 +635,9 @@ table.insert(Library.Signals, RenderStepped:Connect(function(Delta)
 		local Sway = math.sin(SnowElapsed * Flake.DriftFreq + Flake.Phase) * Flake.DriftAmp;
 		local CurrentX = Flake.X + Sway;
 
-		if Flake.Y > ViewY + 18 then
+		if Flake.Y > Viewport.Y + 18 then
 			Flake.Y = math.random(-36, -6);
-			Flake.X = math.random(0, math.max(1, math.floor(ViewX)));
+			Flake.X = math.random(0, math.max(1, math.floor(Viewport.X)));
 			CurrentX = Flake.X;
 		end;
 
@@ -651,9 +648,6 @@ end));
 function Library:Unload()
 	Library.MenuOpen = false;
 	RefreshSnowVisibility();
-	if Library._CleanupCursor then
-		pcall(Library._CleanupCursor);
-	end;
 	for Idx = #Library.Signals, 1, -1 do
 		local Connection = table.remove(Library.Signals, Idx);
 		Connection:Disconnect();
@@ -2968,7 +2962,7 @@ function Library:CreateWindow(...)
 
 	if type(Config.Title) ~= 'string' then Config.Title = 'No title'; end;
 	if type(Config.TabPadding) ~= 'number' then Config.TabPadding = 4; end;
-	if type(Config.MenuFadeTime) ~= 'number' then Config.MenuFadeTime = 0.1; end;
+	if type(Config.MenuFadeTime) ~= 'number' then Config.MenuFadeTime = 0.2; end;
 	if typeof(Config.Position) ~= 'UDim2' then Config.Position = UDim2.fromOffset(175, 50); end;
 	if typeof(Config.Size) ~= 'UDim2' then Config.Size = UDim2.fromOffset(560, 610); end;
 
@@ -2989,7 +2983,6 @@ function Library:CreateWindow(...)
 	local Outer = Library:Create('Frame', {
 		AnchorPoint = Config.AnchorPoint;
 		BackgroundColor3 = Color3.new(0, 0, 0);
-		BackgroundTransparency = 1;
 		BorderSizePixel = 0;
 		Position = Config.Position;
 		Size = Config.Size;
@@ -2997,8 +2990,6 @@ function Library:CreateWindow(...)
 		ZIndex = 2;
 		Parent = ScreenGui;
 	});
-
-	local WindowRoot = Outer;
 
 	Library:ApplyCorner(Outer, 4);
 	Library:MakeWireframeDraggable(Outer, 30, true);
@@ -3011,7 +3002,7 @@ function Library:CreateWindow(...)
 		Position = UDim2.new(0, 1, 0, 1);
 		Size = UDim2.new(1, -2, 1, -2);
 		ZIndex = 2;
-		Parent = WindowRoot;
+		Parent = Outer;
 	});
 
 	Library:ApplyCorner(Inner, 4);
@@ -3039,6 +3030,7 @@ function Library:CreateWindow(...)
 		Parent = Inner;
 	});
 
+	-- Top-right detected game label (matches MapNameLabel style & Rivals override)
 	local MapNameLabel = Library:CreateLabel({
 		Name = 'MapNameLabel';
 		AnchorPoint = Vector2.new(1, 0);
@@ -3171,7 +3163,7 @@ function Library:CreateWindow(...)
 		Size = UDim2.fromOffset(22, 22);
 		Active = true;
 		ZIndex = 50;
-		Parent = WindowRoot;
+		Parent = Outer;
 	});
 
 	local ResizeWedge = Library:Create('Frame', {
@@ -3674,108 +3666,16 @@ function Library:CreateWindow(...)
 		Parent = ScreenGui;
 	});
 
+	local TransparencyCache = {};
 	local Toggled = false;
-	local CursorConn = nil;
-	local CursorTri, CursorOutlineTri = nil, nil;
-	local SavedMouseIconEnabled = nil;
-	local SavedMouseIcon = nil;
-	local LastIconCheck = 0;
-
-	local function SetCustomCursorEnabled(Enabled)
-		if Enabled then
-			if SavedMouseIconEnabled == nil then
-				SavedMouseIconEnabled = InputService.MouseIconEnabled;
-			end;
-			if SavedMouseIcon == nil then
-				SavedMouseIcon = Mouse.Icon;
-			end;
-
-			InputService.MouseIconEnabled = false;
-			pcall(function() Mouse.Icon = ''; end);
-
-			if Drawing then
-				if not CursorTri then
-					CursorTri = Drawing.new('Triangle');
-					CursorTri.Thickness = 1;
-					CursorTri.Filled = true;
-				end;
-				if not CursorOutlineTri then
-					CursorOutlineTri = Drawing.new('Triangle');
-					CursorOutlineTri.Thickness = 1;
-					CursorOutlineTri.Filled = false;
-					CursorOutlineTri.Color = Color3.new(0, 0, 0);
-				end;
-				CursorTri.Visible = true;
-				CursorOutlineTri.Visible = true;
-			end;
-
-			if not CursorConn then
-				CursorConn = RenderStepped:Connect(function()
-					if not Toggled or not CursorTri then return; end;
-
-					local now = os.clock();
-					if now - LastIconCheck >= 0.25 then
-						LastIconCheck = now;
-						if InputService.MouseIconEnabled then
-							InputService.MouseIconEnabled = false;
-						end;
-					end;
-
-					local mPos = InputService:GetMouseLocation();
-					local a = Vector2.new(mPos.X, mPos.Y);
-					local b = Vector2.new(mPos.X + 16, mPos.Y + 6);
-					local c = Vector2.new(mPos.X + 6, mPos.Y + 16);
-
-					CursorTri.Color = Library.AccentColor;
-					CursorTri.PointA, CursorTri.PointB, CursorTri.PointC = a, b, c;
-					if CursorOutlineTri then
-						CursorOutlineTri.PointA, CursorOutlineTri.PointB, CursorOutlineTri.PointC = a, b, c;
-					end;
-				end);
-			end;
-		else
-			if CursorConn then
-				CursorConn:Disconnect();
-				CursorConn = nil;
-			end;
-			if CursorTri then
-				pcall(function() CursorTri.Visible = false; end);
-			end;
-			if CursorOutlineTri then
-				pcall(function() CursorOutlineTri.Visible = false; end);
-			end;
-			if SavedMouseIcon ~= nil then
-				pcall(function() Mouse.Icon = SavedMouseIcon; end);
-				SavedMouseIcon = nil;
-			end;
-			if SavedMouseIconEnabled ~= nil then
-				InputService.MouseIconEnabled = SavedMouseIconEnabled;
-				SavedMouseIconEnabled = nil;
-			end;
-		end;
-	end;
-
-	Library._CleanupCursor = function()
-		Toggled = false;
-		SetCustomCursorEnabled(false);
-		if CursorTri then
-			pcall(function() CursorTri:Remove(); end);
-			CursorTri = nil;
-		end;
-		if CursorOutlineTri then
-			pcall(function() CursorOutlineTri:Remove(); end);
-			CursorOutlineTri = nil;
-		end;
-	end;
-
-	local ToggleLock = false;
+	local Fading = false;
 
 	function Library:Toggle()
-		if ToggleLock then return; end;
-		ToggleLock = true;
+		if Fading then return; end;
 
-		local FadeTime = math.clamp(tonumber(Config.MenuFadeTime) or 0.1, 0.05, 0.16);
-		Toggled = not Toggled;
+		local FadeTime = Config.MenuFadeTime;
+		Fading = true;
+		Toggled = (not Toggled);
 		ModalElement.Modal = Toggled;
 		Library:SetMenuOpenState(Toggled, FadeTime);
 
@@ -3786,19 +3686,76 @@ function Library:CreateWindow(...)
 				end;
 			end;
 			table.clear(Library.OpenedFrames);
-			SetCustomCursorEnabled(false);
-			Outer.Visible = false;
-		else
+		end;
+
+		if Toggled then
 			Outer.Visible = true;
-			SetCustomCursorEnabled(true);
-			task.defer(function()
-				if Toggled then
-					Library:NotifyResize();
+
+			task.spawn(function()
+				local State = InputService.MouseIconEnabled;
+				local Cursor = Drawing.new('Triangle');
+				Cursor.Thickness = 1;
+				Cursor.Filled = true;
+				Cursor.Visible = true;
+
+				local CursorOutline = Drawing.new('Triangle');
+				CursorOutline.Thickness = 1;
+				CursorOutline.Filled = false;
+				CursorOutline.Color = Color3.new(0, 0, 0);
+				CursorOutline.Visible = true;
+
+				while Toggled and ScreenGui.Parent do
+					InputService.MouseIconEnabled = false;
+					local mPos = InputService:GetMouseLocation();
+					Cursor.Color = Library.AccentColor;
+					Cursor.PointA = Vector2.new(mPos.X, mPos.Y);
+					Cursor.PointB = Vector2.new(mPos.X + 16, mPos.Y + 6);
+					Cursor.PointC = Vector2.new(mPos.X + 6, mPos.Y + 16);
+					CursorOutline.PointA = Cursor.PointA;
+					CursorOutline.PointB = Cursor.PointB;
+					CursorOutline.PointC = Cursor.PointC;
+					RenderStepped:Wait();
 				end;
+
+				InputService.MouseIconEnabled = State;
+				pcall(function() Cursor:Remove(); end);
+				pcall(function() CursorOutline:Remove(); end);
 			end);
 		end;
 
-		ToggleLock = false;
+		for _, Desc in next, Outer:GetDescendants() do
+			local Properties = {};
+
+			if Desc:IsA('ImageLabel') then
+				table.insert(Properties, 'ImageTransparency');
+				table.insert(Properties, 'BackgroundTransparency');
+			elseif Desc:IsA('TextLabel') or Desc:IsA('TextBox') then
+				table.insert(Properties, 'TextTransparency');
+			elseif Desc:IsA('Frame') or Desc:IsA('ScrollingFrame') then
+				table.insert(Properties, 'BackgroundTransparency');
+			elseif Desc:IsA('UIStroke') then
+				table.insert(Properties, 'Transparency');
+			end;
+
+			local Cache = TransparencyCache[Desc];
+			if (not Cache) then
+				Cache = {};
+				TransparencyCache[Desc] = Cache;
+			end;
+
+			for _, Prop in next, Properties do
+				if not Cache[Prop] then Cache[Prop] = Desc[Prop]; end;
+				if Cache[Prop] == 1 then continue; end;
+				TweenService:Create(Desc, TweenInfo.new(FadeTime, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
+					[Prop] = Toggled and Cache[Prop] or 1;
+				}):Play();
+			end;
+		end;
+
+		task.wait(FadeTime);
+		Outer.Visible = Toggled;
+		Fading = false;
+		if Toggled then Library:NotifyResize(); end;
 	end;
 
 	Library:GiveSignal(InputService.InputBegan:Connect(function(Input, Processed)
