@@ -4079,13 +4079,13 @@ function Library:CreateWindow(...)
 			if Drawing then
 				if not CursorTri then
 					CursorTri = Drawing.new('Triangle');
-					CursorTri.Thickness = 1;
+					CursorTri.Thickness = 2;
 					CursorTri.Filled = true;
 					CursorTri.ZIndex = 10000;
 				end;
 				if not CursorOutlineTri then
 					CursorOutlineTri = Drawing.new('Triangle');
-					CursorOutlineTri.Thickness = 1;
+					CursorOutlineTri.Thickness = 2.25;
 					CursorOutlineTri.Filled = false;
 					CursorOutlineTri.Color = Color3.new(0, 0, 0);
 					CursorOutlineTri.ZIndex = 10001;
@@ -4112,9 +4112,10 @@ function Library:CreateWindow(...)
 
 					if CursorTri then
 						local mPos = InputService:GetMouseLocation();
+						-- Same reach (~16px) as before, slightly wider base/spread so it reads fatter
 						local a = Vector2.new(mPos.X, mPos.Y);
-						local b = Vector2.new(mPos.X + 16, mPos.Y + 6);
-						local c = Vector2.new(mPos.X + 6, mPos.Y + 16);
+						local b = Vector2.new(mPos.X + 16, mPos.Y + 9);
+						local c = Vector2.new(mPos.X + 9, mPos.Y + 16);
 
 						CursorTri.Color = Library.AccentColor;
 						CursorTri.Visible = true;
