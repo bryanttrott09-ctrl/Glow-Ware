@@ -1,5 +1,5 @@
 -- Glow-Ware UI Library (Slate Graphite + Snowfall + Exact Wireframe + Quarter-Circle Resize + Hover-Guarded Toggles + Game Detector + Backdrop Dim)
--- Optimized for zero-lag toggle + smooth UIScale open/close + single custom Drawing cursor
+-- Zero-lag toggle + stable single custom Drawing cursor
 local InputService = game:GetService('UserInputService');
 local TextService = game:GetService('TextService');
 local GuiService = game:GetService('GuiService');
@@ -555,12 +555,12 @@ end;
 
 function Library:SetBackdropEnabled(Enabled)
 	Library.BackdropEnabled = not not Enabled;
-	RefreshBackdropVisibility(0.15);
+	RefreshBackdropVisibility(0.12);
 end;
 
 function Library:SetBackdropTransparency(Value)
 	Library.BackdropTransparency = math.clamp(tonumber(Value) or 0.42, 0, 0.95);
-	RefreshBackdropVisibility(0.15);
+	RefreshBackdropVisibility(0.12);
 end;
 
 local function CreateSnowflake(RandomY)
@@ -628,7 +628,9 @@ table.insert(Library.Signals, RenderStepped:Connect(function(Delta)
 	if not SnowLayer.Visible or #Library.SnowParticles == 0 then return; end;
 
 	SnowElapsed = SnowElapsed + Delta;
-	local Viewport = workspace.CurrentCamera and workspace.CurrentCamera.ViewportSize or Vector2.new(1920, 1080);
+	local Cam = workspace.CurrentCamera;
+	local ViewX = Cam and Cam.ViewportSize.X or 1920;
+	local ViewY = Cam and Cam.ViewportSize.Y or 1080;
 
 	for i = 1, #Library.SnowParticles do
 		local Flake = Library.SnowParticles[i];
@@ -636,9 +638,9 @@ table.insert(Library.Signals, RenderStepped:Connect(function(Delta)
 		local Sway = math.sin(SnowElapsed * Flake.DriftFreq + Flake.Phase) * Flake.DriftAmp;
 		local CurrentX = Flake.X + Sway;
 
-		if Flake.Y > Viewport.Y + 18 then
+		if Flake.Y > ViewY + 18 then
 			Flake.Y = math.random(-36, -6);
-			Flake.X = math.random(0, math.max(1, math.floor(Viewport.X)));
+			Flake.X = math.random(0, math.max(1, math.floor(ViewX)));
 			CurrentX = Flake.X;
 		end;
 
@@ -2966,7 +2968,7 @@ function Library:CreateWindow(...)
 
 	if type(Config.Title) ~= 'string' then Config.Title = 'No title'; end;
 	if type(Config.TabPadding) ~= 'number' then Config.TabPadding = 4; end;
-	if type(Config.MenuFadeTime) ~= 'number' then Config.MenuFadeTime = 0.14; end;
+	if type(Config.MenuFadeTime) ~= 'number' then Config.MenuFadeTime = 0.1; end;
 	if typeof(Config.Position) ~= 'UDim2' then Config.Position = UDim2.fromOffset(175, 50); end;
 	if typeof(Config.Size) ~= 'UDim2' then Config.Size = UDim2.fromOffset(560, 610); end;
 
@@ -2994,11 +2996,6 @@ function Library:CreateWindow(...)
 		Visible = false;
 		ZIndex = 2;
 		Parent = ScreenGui;
-	});
-
-	local WindowScale = Library:Create('UIScale', {
-		Scale = 0.96;
-		Parent = Outer;
 	});
 
 	local WindowRoot = Outer;
@@ -3678,12 +3675,11 @@ function Library:CreateWindow(...)
 	});
 
 	local Toggled = false;
-	local ToggleToken = 0;
-	local ActiveScaleTween = nil;
 	local CursorConn = nil;
 	local CursorTri, CursorOutlineTri = nil, nil;
 	local SavedMouseIconEnabled = nil;
 	local SavedMouseIcon = nil;
+	local LastIconCheck = 0;
 
 	local function SetCustomCursorEnabled(Enabled)
 		if Enabled then
@@ -3697,25 +3693,34 @@ function Library:CreateWindow(...)
 			InputService.MouseIconEnabled = false;
 			pcall(function() Mouse.Icon = ''; end);
 
-			if Drawing and not CursorTri then
-				CursorTri = Drawing.new('Triangle');
-				CursorTri.Thickness = 1;
-				CursorTri.Filled = true;
+			if Drawing then
+				if not CursorTri then
+					CursorTri = Drawing.new('Triangle');
+					CursorTri.Thickness = 1;
+					CursorTri.Filled = true;
+				end;
+				if not CursorOutlineTri then
+					CursorOutlineTri = Drawing.new('Triangle');
+					CursorOutlineTri.Thickness = 1;
+					CursorOutlineTri.Filled = false;
+					CursorOutlineTri.Color = Color3.new(0, 0, 0);
+				end;
 				CursorTri.Visible = true;
-
-				CursorOutlineTri = Drawing.new('Triangle');
-				CursorOutlineTri.Thickness = 1;
-				CursorOutlineTri.Filled = false;
-				CursorOutlineTri.Color = Color3.new(0, 0, 0);
 				CursorOutlineTri.Visible = true;
 			end;
 
 			if not CursorConn then
 				CursorConn = RenderStepped:Connect(function()
 					if not Toggled or not CursorTri then return; end;
-					if InputService.MouseIconEnabled then
-						InputService.MouseIconEnabled = false;
+
+					local now = os.clock();
+					if now - LastIconCheck >= 0.25 then
+						LastIconCheck = now;
+						if InputService.MouseIconEnabled then
+							InputService.MouseIconEnabled = false;
+						end;
 					end;
+
 					local mPos = InputService:GetMouseLocation();
 					local a = Vector2.new(mPos.X, mPos.Y);
 					local b = Vector2.new(mPos.X + 16, mPos.Y + 6);
@@ -3723,7 +3728,9 @@ function Library:CreateWindow(...)
 
 					CursorTri.Color = Library.AccentColor;
 					CursorTri.PointA, CursorTri.PointB, CursorTri.PointC = a, b, c;
-					CursorOutlineTri.PointA, CursorOutlineTri.PointB, CursorOutlineTri.PointC = a, b, c;
+					if CursorOutlineTri then
+						CursorOutlineTri.PointA, CursorOutlineTri.PointB, CursorOutlineTri.PointC = a, b, c;
+					end;
 				end);
 			end;
 		else
@@ -3732,12 +3739,10 @@ function Library:CreateWindow(...)
 				CursorConn = nil;
 			end;
 			if CursorTri then
-				pcall(function() CursorTri:Remove(); end);
-				CursorTri = nil;
+				pcall(function() CursorTri.Visible = false; end);
 			end;
 			if CursorOutlineTri then
-				pcall(function() CursorOutlineTri:Remove(); end);
-				CursorOutlineTri = nil;
+				pcall(function() CursorOutlineTri.Visible = false; end);
 			end;
 			if SavedMouseIcon ~= nil then
 				pcall(function() Mouse.Icon = SavedMouseIcon; end);
@@ -3753,18 +3758,26 @@ function Library:CreateWindow(...)
 	Library._CleanupCursor = function()
 		Toggled = false;
 		SetCustomCursorEnabled(false);
+		if CursorTri then
+			pcall(function() CursorTri:Remove(); end);
+			CursorTri = nil;
+		end;
+		if CursorOutlineTri then
+			pcall(function() CursorOutlineTri:Remove(); end);
+			CursorOutlineTri = nil;
+		end;
 	end;
 
-	function Library:Toggle()
-		local FadeTime = math.clamp(tonumber(Config.MenuFadeTime) or 0.14, 0.08, 0.2);
-		ToggleToken = ToggleToken + 1;
-		local Token = ToggleToken;
+	local ToggleLock = false;
 
+	function Library:Toggle()
+		if ToggleLock then return; end;
+		ToggleLock = true;
+
+		local FadeTime = math.clamp(tonumber(Config.MenuFadeTime) or 0.1, 0.05, 0.16);
 		Toggled = not Toggled;
 		ModalElement.Modal = Toggled;
 		Library:SetMenuOpenState(Toggled, FadeTime);
-
-		if ActiveScaleTween then ActiveScaleTween:Cancel(); ActiveScaleTween = nil; end;
 
 		if not Toggled then
 			for Frame, _ in next, Library.OpenedFrames do
@@ -3774,36 +3787,18 @@ function Library:CreateWindow(...)
 			end;
 			table.clear(Library.OpenedFrames);
 			SetCustomCursorEnabled(false);
-
-			ActiveScaleTween = TweenService:Create(
-				WindowScale,
-				TweenInfo.new(FadeTime, Enum.EasingStyle.Quad, Enum.EasingDirection.In),
-				{ Scale = 0.96 }
-			);
-			ActiveScaleTween.Completed:Connect(function(State)
-				if State == Enum.PlaybackState.Completed and ToggleToken == Token and not Toggled then
-					Outer.Visible = false;
-				end;
-			end);
-			ActiveScaleTween:Play();
+			Outer.Visible = false;
 		else
 			Outer.Visible = true;
-			WindowScale.Scale = 0.96;
 			SetCustomCursorEnabled(true);
-
-			ActiveScaleTween = TweenService:Create(
-				WindowScale,
-				TweenInfo.new(FadeTime, Enum.EasingStyle.Quart, Enum.EasingDirection.Out),
-				{ Scale = 1 }
-			);
-			ActiveScaleTween:Play();
-
 			task.defer(function()
-				if ToggleToken == Token and Toggled then
+				if Toggled then
 					Library:NotifyResize();
 				end;
 			end);
 		end;
+
+		ToggleLock = false;
 	end;
 
 	Library:GiveSignal(InputService.InputBegan:Connect(function(Input, Processed)
