@@ -603,6 +603,134 @@ Library:GiveSignal(ScreenGui.DescendantRemoving:Connect(function(Instance)
     Library.ColorPickerFrames[Instance] = nil;
 end));
 
+-- Drag.resize / followOutline / Pointer helpers
+local function IsPointerPressed(input)
+    return input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch;
+end;
+
+local function TrackPointerDrag(input, onMove, onRelease)
+    local active = true;
+    local changedConn, endedConn;
+
+    local function finish()
+        if not active then return; end;
+        active = false;
+        if changedConn then changedConn:Disconnect(); end;
+        if endedConn then endedConn:Disconnect(); end;
+        if onRelease then onRelease(); end;
+    end;
+
+    changedConn = InputService.InputChanged:Connect(function(change)
+        if not active then return; end;
+        if change.UserInputType == Enum.UserInputType.MouseMovement or change == input then
+            onMove(Vector2.new(change.Position.X, change.Position.Y));
+        end;
+    end);
+
+    endedConn = InputService.InputEnded:Connect(function(endInput)
+        if endInput == input or endInput.UserInputType == Enum.UserInputType.Touch then
+            finish();
+        end;
+    end);
+end;
+
+local function CreateOutlineOf(target, layer)
+    local outline = Library:Create('Frame', {
+        Name = 'ResizeOutline';
+        AnchorPoint = target.AnchorPoint;
+        Size = UDim2.fromOffset(target.AbsoluteSize.X, target.AbsoluteSize.Y);
+        Position = UDim2.fromOffset(
+            target.AbsolutePosition.X + (target.AbsoluteSize.X * target.AnchorPoint.X),
+            target.AbsolutePosition.Y + (target.AbsoluteSize.Y * target.AnchorPoint.Y)
+        );
+        BackgroundColor3 = Library.AccentColor;
+        BackgroundTransparency = 0.94;
+        BorderSizePixel = 0;
+        Active = false;
+        ZIndex = 100000;
+        Parent = layer;
+    });
+
+    Library:ApplyCorner(outline, 4);
+
+    local stroke = Library:Create('UIStroke', {
+        Color = Library.AccentColor;
+        Thickness = 1.25;
+        ApplyStrokeMode = Enum.ApplyStrokeMode.Border;
+        Parent = outline;
+    });
+
+    Library:AddToRegistry(stroke, { Color = 'AccentColor'; });
+    return outline;
+end;
+
+local function FollowOutline(target, layer, input, onStart, onEnd, onStep, onCommit)
+    if onStart then onStart(); end;
+    local outline = CreateOutlineOf(target, layer);
+
+    TrackPointerDrag(input, function(point)
+        onStep(outline, point);
+    end, function()
+        onCommit(outline);
+        outline:Destroy();
+        if onEnd then onEnd(); end;
+    end);
+end;
+
+local function AttachDragResize(target, minimum, layer)
+    local region = Library:Create('Frame', {
+        Name = 'ResizeRegion';
+        BackgroundTransparency = 1;
+        BorderSizePixel = 0;
+        ClipsDescendants = true;
+        Size = UDim2.fromOffset(25, 25);
+        Position = UDim2.new(1, -25, 1, -25);
+        ZIndex = 50;
+        Parent = target;
+    });
+
+    local grip = Library:Create('ImageButton', {
+        Name = 'ResizeGrip';
+        Image = '';
+        BackgroundTransparency = 0.5;
+        BorderSizePixel = 0;
+        Size = UDim2.fromScale(2, 2);
+        ZIndex = 51;
+        Parent = region;
+    });
+
+    Library:ApplyCorner(grip, 0.5);
+
+    Library:AddToRegistry(grip, {
+        BackgroundColor3 = 'AccentColor';
+    });
+    grip.BackgroundColor3 = Library.AccentColor;
+
+    grip.InputBegan:Connect(function(input)
+        if not IsPointerPressed(input) then
+            return;
+        end;
+
+        local bottomRight = target.AbsolutePosition + target.AbsoluteSize;
+        local offset = Vector2.new(input.Position.X, input.Position.Y) - bottomRight;
+
+        FollowOutline(target, layer, input, function()
+            grip.BackgroundTransparency = 1;
+        end, function()
+            grip.BackgroundTransparency = 0.5;
+        end, function(outline, point)
+            local size = point - offset - target.AbsolutePosition;
+            outline.Size = UDim2.fromOffset(
+                math.max(size.X, minimum.X),
+                math.max(size.Y, minimum.Y)
+            );
+        end, function(outline)
+            target.Size = outline.Size;
+            Library:NotifyResize();
+        end);
+    end);
+end;
+
 local BaseAddons = {};
 
 do
@@ -2854,7 +2982,6 @@ function Library:CreateWindow(...)
     end;
 
     local MinSize = typeof(Config.MinSize) == 'Vector2' and Config.MinSize or Vector2.new(430, 420);
-    local MaxSize = typeof(Config.MaxSize) == 'Vector2' and Config.MaxSize or Vector2.new(1100, 920);
 
     if Config.Center then
         Config.AnchorPoint = Vector2.new(0.5, 0.5);
@@ -2965,102 +3092,8 @@ function Library:CreateWindow(...)
     Library:ApplyBorder(TabContainer, 'OutlineColor', 1, 0.35);
     Library:AddToRegistry(TabContainer, { BackgroundColor3 = 'MainColor'; BorderColor3 = 'OutlineColor'; });
 
-    -- Exact Wireframe Resize Handle (bottom-right)
-    local ResizeHandle = Library:Create('TextButton', {
-        Name = 'ResizeHandle';
-        Text = '';
-        AutoButtonColor = false;
-        BackgroundColor3 = Library.ElevatedColor;
-        BorderColor3 = Library.OutlineColor;
-        Position = UDim2.new(1, -18, 1, -18);
-        Size = UDim2.fromOffset(18, 18);
-        ZIndex = 50;
-        Parent = Outer;
-    });
-    Library:ApplyCorner(ResizeHandle, 3);
-    Library:ApplyBorder(ResizeHandle, 'OutlineColor', 1, 0.35);
-    Library:AddToRegistry(ResizeHandle, { BackgroundColor3 = 'ElevatedColor'; BorderColor3 = 'OutlineColor'; });
-
-    Library:CreateLabel({
-        Size = UDim2.fromScale(1, 1);
-        Text = '◢';
-        TextSize = 14;
-        TextColor3 = Library.AccentColor;
-        ZIndex = 51;
-        Parent = ResizeHandle;
-    });
-
-    ResizeHandle.InputBegan:Connect(function(Input)
-        if Input.UserInputType ~= Enum.UserInputType.MouseButton1
-            and Input.UserInputType ~= Enum.UserInputType.Touch then
-            return;
-        end;
-
-        local StartSize = Outer.Size;
-        local DragStart = Input.Position;
-        local HasMoved = false;
-        local Wireframe = nil;
-        local ChangedConn, EndedConn;
-
-        ChangedConn = InputService.InputChanged:Connect(function(Change)
-            if Change.UserInputType ~= Enum.UserInputType.MouseMovement and Change ~= Input then
-                return;
-            end;
-
-            local Delta = Change.Position - DragStart;
-            if Delta.Magnitude <= 2 then return; end;
-            HasMoved = true;
-
-            local newW = math.clamp(StartSize.X.Offset + Delta.X, MinSize.X, MaxSize.X);
-            local newH = math.clamp(StartSize.Y.Offset + Delta.Y, MinSize.Y, MaxSize.Y);
-            local newSize = UDim2.fromOffset(newW, newH);
-
-            if Library.WireframeDrag then
-                if not Wireframe then
-                    Wireframe = Library:Create('Frame', {
-                        Size = Outer.Size;
-                        Position = Outer.Position;
-                        AnchorPoint = Outer.AnchorPoint;
-                        BackgroundColor3 = Library.AccentColor;
-                        BackgroundTransparency = 0.94;
-                        Active = false;
-                        ZIndex = 100000;
-                        Parent = Library.ScreenGui;
-                    });
-                    Library:ApplyCorner(Wireframe, 4);
-                    local Stroke = Library:Create('UIStroke', {
-                        Color = Library.AccentColor;
-                        Thickness = 1.25;
-                        ApplyStrokeMode = Enum.ApplyStrokeMode.Border;
-                        Parent = Wireframe;
-                    });
-                    Library:AddToRegistry(Stroke, {
-                        Color = 'AccentColor';
-                    });
-                end;
-                Wireframe.Size = newSize;
-                Wireframe.Position = Outer.Position;
-            else
-                Outer.Size = newSize;
-                Library:NotifyResize();
-            end;
-        end);
-
-        EndedConn = InputService.InputEnded:Connect(function(EndInput)
-            if EndInput ~= Input and EndInput.UserInputType ~= Enum.UserInputType.Touch then
-                return;
-            end;
-
-            if ChangedConn then ChangedConn:Disconnect(); end;
-            if EndedConn then EndedConn:Disconnect(); end;
-
-            if Library.WireframeDrag and HasMoved and Wireframe then
-                Outer.Size = Wireframe.Size;
-                Wireframe:Destroy();
-                Library:NotifyResize();
-            end;
-        end);
-    end);
+    -- Drag.resize-style wireframe resizing (bottom-right)
+    AttachDragResize(Outer, MinSize, Library.ScreenGui);
 
     function Window:SetWindowTitle(Title) WindowLabel.Text = Title; end;
 
