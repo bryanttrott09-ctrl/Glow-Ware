@@ -1,4 +1,4 @@
--- Glow-Ware UI Library (Slate Graphite + Snowfall + Exact Wireframe + Resizing Module Grip + Per-Tab Active Strip + Hover-Guarded Toggles + Game Detector + Backdrop Dim)
+-- Glow-Ware UI Library (Slate Graphite + Snowfall + Exact Wireframe + Resizing Module Grip + Active-Tab Button Indicator + Hover-Guarded Toggles + Game Detector + Backdrop Dim)
 -- Zero-lag toggle + ImageLabel arrow cursor (replaces system cursor while open) + flat sliders + DualSlider
 -- Enhanced KeyPickers (Copy config context menu, auto-sizing pill, hover animations) + Toggle-matched hover animations on Dropdowns & Sliders
 local InputService = game:GetService('UserInputService');
@@ -3658,8 +3658,7 @@ function Library:CreateWindow(...)
 
 	function Window:SetWindowTitle(Title) WindowLabel.Text = Title; end;
 
-	function Window:AddTab(Name, TabInfo)
-		local Info = type(TabInfo) == 'table' and TabInfo or {};
+	function Window:AddTab(Name)
 		local Tab = { Groupboxes = {}; Tabboxes = {}; };
 		local TabButtonWidth = Library:GetTextBounds(Name, Library.Font, 15);
 
@@ -3684,6 +3683,19 @@ function Library:CreateWindow(...)
 			Parent = TabButton;
 		});
 
+		-- Accent indicator only shown on the currently selected tab button
+		local ActiveIndicator = Library:Create('Frame', {
+			Name = 'ActiveIndicator';
+			BackgroundColor3 = Library.AccentColor;
+			BorderSizePixel = 0;
+			Position = UDim2.new(0, 4, 1, -2);
+			Size = UDim2.new(1, -8, 0, 2);
+			Visible = false;
+			ZIndex = 4;
+			Parent = TabButton;
+		});
+		Library:AddToRegistry(ActiveIndicator, { BackgroundColor3 = 'AccentColor'; });
+
 		local Blocker = Library:Create('Frame', {
 			BackgroundColor3 = Library.MainColor;
 			BorderSizePixel = 0;
@@ -3704,48 +3716,6 @@ function Library:CreateWindow(...)
 			Visible = false;
 			ZIndex = 3;
 			Parent = TabContainer;
-		});
-
-		-- Per-tab footer strip: only visible while this tab is selected
-		local FooterEnabled = Info.FooterVisible ~= false;
-		local FooterHeight = 24;
-
-		local TabFooter = Library:Create('Frame', {
-			Name = 'TabFooter';
-			BackgroundColor3 = Library.ElevatedColor;
-			BorderColor3 = Library.OutlineColor;
-			BorderMode = Enum.BorderMode.Inset;
-			Position = UDim2.new(0, 8, 1, -(FooterHeight + 6));
-			Size = UDim2.new(1, -16, 0, FooterHeight);
-			Visible = false;
-			ZIndex = 4;
-			Parent = TabFrame;
-		});
-
-		Library:ApplyCorner(TabFooter, 3);
-		Library:ApplyBorder(TabFooter, 'OutlineColor', 1, 0.35);
-		Library:AddToRegistry(TabFooter, { BackgroundColor3 = 'ElevatedColor'; BorderColor3 = 'OutlineColor'; });
-
-		local TabFooterBar = Library:Create('Frame', {
-			BackgroundColor3 = Library.AccentColor;
-			BorderSizePixel = 0;
-			Position = UDim2.fromOffset(0, 0);
-			Size = UDim2.new(0, 3, 1, 0);
-			ZIndex = 5;
-			Parent = TabFooter;
-		});
-		Library:AddToRegistry(TabFooterBar, { BackgroundColor3 = 'AccentColor'; });
-
-		local TabFooterLabel = Library:CreateLabel({
-			Position = UDim2.fromOffset(10, 0);
-			Size = UDim2.new(1, -16, 1, 0);
-			Text = Info.Status or Info.Hint or (Name .. ' — Active');
-			TextColor3 = Library.FontColor;
-			TextSize = 13;
-			TextXAlignment = Enum.TextXAlignment.Left;
-			TextTruncate = Enum.TextTruncate.AtEnd;
-			ZIndex = 5;
-			Parent = TabFooter;
 		});
 
 		local LeftSide = Library:Create('ScrollingFrame', {
@@ -3776,23 +3746,6 @@ function Library:CreateWindow(...)
 			Parent = TabFrame;
 		});
 
-		local function SyncFooterLayout(isSelected)
-			local showFooter = isSelected and FooterEnabled;
-			TabFooter.Visible = showFooter;
-			local sideOffset = showFooter and -(FooterHeight + 22) or -16;
-			LeftSide.Size = UDim2.new(0.5, -12, 1, sideOffset);
-			RightSide.Size = UDim2.new(0.5, -12, 1, sideOffset);
-		end;
-
-		function Tab:SetTabFooter(Text)
-			TabFooterLabel.Text = tostring(Text or '');
-		end;
-
-		function Tab:SetTabFooterVisible(Visible)
-			FooterEnabled = not not Visible;
-			SyncFooterLayout(TabFrame.Visible);
-		end;
-
 		Library:AddToRegistry(LeftSide, { ScrollBarImageColor3 = 'OutlineColor'; });
 		Library:AddToRegistry(RightSide, { ScrollBarImageColor3 = 'OutlineColor'; });
 
@@ -3821,21 +3774,21 @@ function Library:CreateWindow(...)
 		function Tab:ShowTab()
 			for _, OtherTab in next, Window.Tabs do OtherTab:HideTab(); end;
 			Blocker.BackgroundTransparency = 0;
+			ActiveIndicator.Visible = true;
 			TabButton.BackgroundColor3 = Library.MainColor;
 			Library.RegistryMap[TabButton].Properties.BackgroundColor3 = 'MainColor';
 			TabLabel.TextColor3 = Library.FontColor;
 			TabFrame.Visible = true;
-			SyncFooterLayout(true);
 			Library:NotifyResize();
 		end;
 
 		function Tab:HideTab()
 			Blocker.BackgroundTransparency = 1;
+			ActiveIndicator.Visible = false;
 			TabButton.BackgroundColor3 = Library.BackgroundColor;
 			Library.RegistryMap[TabButton].Properties.BackgroundColor3 = 'BackgroundColor';
 			TabLabel.TextColor3 = Library.MutedTextColor;
 			TabFrame.Visible = false;
-			SyncFooterLayout(false);
 		end;
 
 		function Tab:SetLayoutOrder(Position)
