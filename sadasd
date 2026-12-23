@@ -1,6 +1,6 @@
 -- Glow-Ware UI Library (Slate Graphite + Snowfall + Exact Wireframe + Quarter-Circle Resize + Hover-Guarded Toggles + Game Detector + Backdrop Dim)
 -- Zero-lag toggle + exclusive custom Drawing cursor when open, normal cursor when closed + flat sliders + DualSlider
--- Enhanced KeyPickers (Copy flag context menu, auto-sizing pill, hover animations) + Toggle-matched hover animations on Dropdowns & Sliders
+-- Enhanced KeyPickers (Copy config context menu, auto-sizing pill, hover animations) + Toggle-matched hover animations on Dropdowns & Sliders
 local InputService = game:GetService('UserInputService');
 local TextService = game:GetService('TextService');
 local GuiService = game:GetService('GuiService');
@@ -1598,7 +1598,7 @@ do
 			RefreshPickVisuals();
 		end);
 
-		-- Context Menu (Modes + Copy flag)
+		-- Context Menu (Modes + Copy flag config)
 		local ContextMenu = {};
 		do
 			ContextMenu.Container = Library:Create('Frame', {
@@ -1755,15 +1755,63 @@ do
 			});
 			Library:AddToRegistry(MenuDiv, { BackgroundColor3 = 'OutlineColor'; });
 
-			-- Copy flag option (copies the parent toggle's flag if one exists, else the keypicker's flag)
+			-- Copy flag (copies the toggle + keypicker config snippet to clipboard)
 			ContextMenu:AddOption('Copy flag', function()
-				local FlagToCopy = ParentObj.Flag or KeyPicker.Flag;
-				if FlagToCopy and FlagToCopy ~= '' then
-					pcall(setclipboard, tostring(FlagToCopy));
-					Library:Notify('Copied flag: ' .. tostring(FlagToCopy), 2);
-				else
-					Library:Notify('No flag found for this keypicker.', 2);
+				local FlagKey = tostring(ParentObj.Flag or KeyPicker.Flag or Idx or 'Keybind');
+
+				local function SerializeValue(Val)
+					local t = typeof(Val);
+					if t == 'boolean' or t == 'number' then
+						return tostring(Val);
+					elseif t == 'string' then
+						return string.format('%q', Val);
+					elseif t == 'Color3' then
+						return string.format(
+							'Color3.fromRGB(%d, %d, %d)',
+							math.floor(Val.R * 255 + 0.5),
+							math.floor(Val.G * 255 + 0.5),
+							math.floor(Val.B * 255 + 0.5)
+						);
+					elseif t == 'table' then
+						local parts = {};
+						for k, v in next, Val do
+							if type(k) == 'string' then
+								table.insert(parts, string.format('[%q] = %s', k, SerializeValue(v)));
+							else
+								table.insert(parts, SerializeValue(v));
+							end;
+						end;
+						return '{ ' .. table.concat(parts, ', ') .. ' }';
+					end;
+					return string.format('%q', tostring(Val));
 				end;
+
+				local Lines = {
+					string.format('[%q] = {', FlagKey),
+				};
+
+				if ParentObj.Type == 'Toggle' then
+					table.insert(Lines, string.format('\tEnabled = %s,', SerializeValue(ParentObj.Value)));
+				end;
+
+				table.insert(Lines, string.format('\tKeybind = { Key = %s, Mode = %s },', SerializeValue(KeyPicker.Value), SerializeValue(KeyPicker.Mode)));
+
+				if ParentObj.ColorPickers and #ParentObj.ColorPickers > 0 then
+					local ColorParts = {};
+					for i, Picker in next, ParentObj.ColorPickers do
+						table.insert(ColorParts, string.format('[%d] = { Color = %s, Transparency = %s }', i, SerializeValue(Picker.Value), SerializeValue(Picker.Transparency or 0)));
+					end;
+					table.insert(Lines, '\tColors = { ' .. table.concat(ColorParts, ', ') .. ' },');
+				end;
+
+				table.insert(Lines, '},');
+
+				local ConfigSnippet = table.concat(Lines, '\n');
+				Library.CopiedConfig = Library.CopiedConfig or {};
+				Library.CopiedConfig[FlagKey] = ConfigSnippet;
+
+				pcall(setclipboard, ConfigSnippet);
+				Library:Notify('Copied config for flag: ' .. FlagKey, 2);
 				ContextMenu:Hide();
 			end);
 		end;
