@@ -1,5 +1,5 @@
 -- Glow-Ware UI Library (Slate Graphite + Snowfall + Exact Wireframe + Quarter-Circle Resize + Hover-Guarded Toggles + Game Detector + Backdrop Dim)
--- Optimized for zero-lag toggle + smooth CanvasGroup/UIScale open & close animations
+-- Optimized for zero-lag toggle + smooth UIScale open/close + single custom Drawing cursor
 local InputService = game:GetService('UserInputService');
 local TextService = game:GetService('TextService');
 local GuiService = game:GetService('GuiService');
@@ -2966,7 +2966,7 @@ function Library:CreateWindow(...)
 
 	if type(Config.Title) ~= 'string' then Config.Title = 'No title'; end;
 	if type(Config.TabPadding) ~= 'number' then Config.TabPadding = 4; end;
-	if type(Config.MenuFadeTime) ~= 'number' then Config.MenuFadeTime = 0.2; end;
+	if type(Config.MenuFadeTime) ~= 'number' then Config.MenuFadeTime = 0.14; end;
 	if typeof(Config.Position) ~= 'UDim2' then Config.Position = UDim2.fromOffset(175, 50); end;
 	if typeof(Config.Size) ~= 'UDim2' then Config.Size = UDim2.fromOffset(560, 610); end;
 
@@ -2997,29 +2997,11 @@ function Library:CreateWindow(...)
 	});
 
 	local WindowScale = Library:Create('UIScale', {
-		Scale = 0.94;
+		Scale = 0.96;
 		Parent = Outer;
 	});
 
-	local UseCanvasGroup = pcall(function()
-		return Instance.new('CanvasGroup');
-	end);
-
 	local WindowRoot = Outer;
-	local WindowCanvas = nil;
-
-	if UseCanvasGroup then
-		WindowCanvas = Library:Create('CanvasGroup', {
-			Name = 'WindowCanvas';
-			BackgroundTransparency = 1;
-			BorderSizePixel = 0;
-			GroupTransparency = 1;
-			Size = UDim2.fromScale(1, 1);
-			ZIndex = 2;
-			Parent = Outer;
-		});
-		WindowRoot = WindowCanvas;
-	end;
 
 	Library:ApplyCorner(Outer, 4);
 	Library:MakeWireframeDraggable(Outer, 30, true);
@@ -3697,18 +3679,23 @@ function Library:CreateWindow(...)
 
 	local Toggled = false;
 	local ToggleToken = 0;
-	local ActiveCanvasTween = nil;
 	local ActiveScaleTween = nil;
 	local CursorConn = nil;
 	local CursorTri, CursorOutlineTri = nil, nil;
+	local SavedMouseIconEnabled = nil;
 	local SavedMouseIcon = nil;
 
 	local function SetCustomCursorEnabled(Enabled)
 		if Enabled then
-			if SavedMouseIcon == nil then
-				SavedMouseIcon = InputService.MouseIconEnabled;
+			if SavedMouseIconEnabled == nil then
+				SavedMouseIconEnabled = InputService.MouseIconEnabled;
 			end;
+			if SavedMouseIcon == nil then
+				SavedMouseIcon = Mouse.Icon;
+			end;
+
 			InputService.MouseIconEnabled = false;
+			pcall(function() Mouse.Icon = ''; end);
 
 			if Drawing and not CursorTri then
 				CursorTri = Drawing.new('Triangle');
@@ -3726,6 +3713,9 @@ function Library:CreateWindow(...)
 			if not CursorConn then
 				CursorConn = RenderStepped:Connect(function()
 					if not Toggled or not CursorTri then return; end;
+					if InputService.MouseIconEnabled then
+						InputService.MouseIconEnabled = false;
+					end;
 					local mPos = InputService:GetMouseLocation();
 					local a = Vector2.new(mPos.X, mPos.Y);
 					local b = Vector2.new(mPos.X + 16, mPos.Y + 6);
@@ -3750,8 +3740,12 @@ function Library:CreateWindow(...)
 				CursorOutlineTri = nil;
 			end;
 			if SavedMouseIcon ~= nil then
-				InputService.MouseIconEnabled = SavedMouseIcon;
+				pcall(function() Mouse.Icon = SavedMouseIcon; end);
 				SavedMouseIcon = nil;
+			end;
+			if SavedMouseIconEnabled ~= nil then
+				InputService.MouseIconEnabled = SavedMouseIconEnabled;
+				SavedMouseIconEnabled = nil;
 			end;
 		end;
 	end;
@@ -3762,7 +3756,7 @@ function Library:CreateWindow(...)
 	end;
 
 	function Library:Toggle()
-		local FadeTime = math.max(0.08, Config.MenuFadeTime or 0.18);
+		local FadeTime = math.clamp(tonumber(Config.MenuFadeTime) or 0.14, 0.08, 0.2);
 		ToggleToken = ToggleToken + 1;
 		local Token = ToggleToken;
 
@@ -3770,7 +3764,6 @@ function Library:CreateWindow(...)
 		ModalElement.Modal = Toggled;
 		Library:SetMenuOpenState(Toggled, FadeTime);
 
-		if ActiveCanvasTween then ActiveCanvasTween:Cancel(); ActiveCanvasTween = nil; end;
 		if ActiveScaleTween then ActiveScaleTween:Cancel(); ActiveScaleTween = nil; end;
 
 		if not Toggled then
@@ -3782,42 +3775,21 @@ function Library:CreateWindow(...)
 			table.clear(Library.OpenedFrames);
 			SetCustomCursorEnabled(false);
 
-			if WindowCanvas then
-				ActiveCanvasTween = TweenService:Create(
-					WindowCanvas,
-					TweenInfo.new(FadeTime * 0.85, Enum.EasingStyle.Quad, Enum.EasingDirection.In),
-					{ GroupTransparency = 1 }
-				);
-				ActiveCanvasTween.Completed:Connect(function(State)
-					if State == Enum.PlaybackState.Completed and ToggleToken == Token and not Toggled then
-						Outer.Visible = false;
-					end;
-				end);
-				ActiveCanvasTween:Play();
-			else
-				Outer.Visible = false;
-			end;
-
 			ActiveScaleTween = TweenService:Create(
 				WindowScale,
-				TweenInfo.new(FadeTime * 0.85, Enum.EasingStyle.Quad, Enum.EasingDirection.In),
-				{ Scale = 0.95 }
+				TweenInfo.new(FadeTime, Enum.EasingStyle.Quad, Enum.EasingDirection.In),
+				{ Scale = 0.96 }
 			);
+			ActiveScaleTween.Completed:Connect(function(State)
+				if State == Enum.PlaybackState.Completed and ToggleToken == Token and not Toggled then
+					Outer.Visible = false;
+				end;
+			end);
 			ActiveScaleTween:Play();
 		else
 			Outer.Visible = true;
-			WindowScale.Scale = 0.94;
+			WindowScale.Scale = 0.96;
 			SetCustomCursorEnabled(true);
-
-			if WindowCanvas then
-				WindowCanvas.GroupTransparency = 1;
-				ActiveCanvasTween = TweenService:Create(
-					WindowCanvas,
-					TweenInfo.new(FadeTime, Enum.EasingStyle.Quart, Enum.EasingDirection.Out),
-					{ GroupTransparency = 0 }
-				);
-				ActiveCanvasTween:Play();
-			end;
 
 			ActiveScaleTween = TweenService:Create(
 				WindowScale,
