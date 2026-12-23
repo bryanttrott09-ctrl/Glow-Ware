@@ -1,5 +1,6 @@
 -- Glow-Ware UI Library (Slate Graphite + Snowfall + Exact Wireframe + Quarter-Circle Resize + Hover-Guarded Toggles + Game Detector + Backdrop Dim)
 -- Zero-lag toggle + exclusive custom Drawing cursor when open, normal cursor when closed + flat sliders + DualSlider
+-- Enhanced KeyPickers (Copy flag context menu, auto-sizing pill, hover animations) + Toggle-matched hover animations on Dropdowns & Sliders
 local InputService = game:GetService('UserInputService');
 local TextService = game:GetService('TextService');
 local GuiService = game:GetService('GuiService');
@@ -486,7 +487,7 @@ function Library:GiveSignal(Signal)
 	table.insert(Library.Signals, Signal);
 end;
 
--- < Flat Slider Builder (No End-Cap Notch / No Thumb Line / Clean Flat Fill) >
+-- < Flat Slider Builder (Toggle-matched hover animation + clean flat fill) >
 local function RoundNumber(Value, Rounding)
 	if not Rounding or Rounding <= 0 then return math.floor(Value + 0.5); end;
 	local mult = 10 ^ Rounding;
@@ -513,8 +514,9 @@ local function CreateSliderControl(Parent, Info, OptionsTable, Idx)
 		Parent = Parent;
 	});
 
+	local TitleLabel = nil;
 	if not Info.Compact then
-		local TitleLabel = Library:CreateLabel({
+		TitleLabel = Library:CreateLabel({
 			Size = UDim2.new(1, -4, 0, 14);
 			Position = UDim2.fromOffset(0, 0);
 			TextSize = 14;
@@ -576,15 +578,36 @@ local function CreateSliderControl(Parent, Info, OptionsTable, Idx)
 	local Dragging = false;
 
 	local function RefreshVisuals()
+		local Active = Hovering or Dragging;
 		local BaseFill = Library.AccentColor;
-		FillBar.BackgroundColor3 = (Hovering or Dragging) and Library:GetLighterColor(BaseFill, 1.14) or BaseFill;
+		local TargetFill = Active and Library:GetLighterColor(BaseFill, 1.15) or BaseFill;
+		local TargetInner = Active and Library:GetLighterColor(Library.MainColor, 1.16) or Library.MainColor;
+		local TargetBorder = Active and Library.AccentColor or Library.OutlineColor;
 
-		SliderStroke.Color = (Hovering or Dragging) and Library.AccentColor or Library.OutlineColor;
-		SliderStroke.Transparency = (Hovering or Dragging) and 0.1 or 0.35;
-		SliderOuter.BorderColor3 = (Hovering or Dragging) and Library.AccentColor or Library.Black;
+		TweenService:Create(FillBar, TweenInfo.new(0.12, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
+			BackgroundColor3 = TargetFill;
+		}):Play();
+
+		TweenService:Create(SliderInner, TweenInfo.new(0.12, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
+			BackgroundColor3 = TargetInner;
+			BorderColor3 = TargetBorder;
+		}):Play();
+
+		TweenService:Create(SliderStroke, TweenInfo.new(0.12, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
+			Color = TargetBorder;
+			Transparency = Active and 0.05 or 0.35;
+		}):Play();
+
+		if TitleLabel then
+			TweenService:Create(TitleLabel, TweenInfo.new(0.12, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
+				Position = UDim2.fromOffset(Active and 2 or 0, 0);
+				TextColor3 = Active and Library:GetLighterColor(Library.FontColor, 1.05) or Library.FontColor;
+			}):Play();
+		end;
+
+		SliderOuter.BorderColor3 = Active and Library.AccentColor or Library.Black;
 	end;
 
-	Library:OnHighlight(SliderOuter, SliderOuter, { BorderColor3 = 'AccentColor' }, { BorderColor3 = 'Black' });
 	if type(Info.Tooltip) == 'string' then Library:AddToolTip(Info.Tooltip, SliderOuter); end;
 
 	function Slider:UpdateColors()
@@ -639,6 +662,7 @@ local function CreateSliderControl(Parent, Info, OptionsTable, Idx)
 	end;
 
 	SliderInner.MouseEnter:Connect(function()
+		if Library:MouseIsOverOpenedFrame() then return; end;
 		Hovering = true;
 		RefreshVisuals();
 	end);
@@ -1475,6 +1499,8 @@ do
 			Toggled = false;
 			Mode = Info.Mode or 'Toggle';
 			Type = 'KeyPicker';
+			Flag = tostring(Idx);
+			ParentFlag = ParentObj.Flag;
 			Callback = Info.Callback or function(Value) end;
 			ChangedCallback = Info.ChangedCallback or function(New) end;
 			SyncToggleState = Info.SyncToggleState or false;
@@ -1488,12 +1514,13 @@ do
 		local PickOuter = Library:Create('Frame', {
 			BackgroundColor3 = Color3.new(0, 0, 0);
 			BorderColor3 = Color3.new(0, 0, 0);
-			Size = UDim2.new(0, 38, 0, 15);
+			Size = UDim2.new(0, 46, 0, 17);
 			ZIndex = 6;
 			Parent = ToggleLabel;
 		});
 
-		Library:ApplyCorner(PickOuter, 2);
+		Library:ApplyCorner(PickOuter, 3);
+		Library:AddToRegistry(PickOuter, { BorderColor3 = 'Black'; });
 
 		local PickInner = Library:Create('Frame', {
 			BackgroundColor3 = Library.ElevatedColor;
@@ -1504,55 +1531,242 @@ do
 			Parent = PickOuter;
 		});
 
-		Library:ApplyCorner(PickInner, 2);
-		Library:ApplyBorder(PickInner, 'OutlineColor', 1, 0.35);
+		Library:ApplyCorner(PickInner, 3);
+		local PickStroke = Library:ApplyBorder(PickInner, 'OutlineColor', 1, 0.35);
 		Library:AddToRegistry(PickInner, { BackgroundColor3 = 'ElevatedColor'; BorderColor3 = 'OutlineColor'; });
 
-		local DisplayLabel = Library:CreateLabel({
-			Size = UDim2.new(1, 0, 1, 0);
-			TextSize = 13;
-			Text = Info.Default;
-			TextWrapped = true;
+		local PickAccentBar = Library:Create('Frame', {
+			BackgroundColor3 = Library.AccentColor;
+			BorderSizePixel = 0;
+			Size = UDim2.new(0, 2, 1, 0);
 			ZIndex = 8;
 			Parent = PickInner;
 		});
+		Library:ApplyCorner(PickAccentBar, 2);
+		Library:AddToRegistry(PickAccentBar, { BackgroundColor3 = 'AccentColor'; });
 
-		local ModeSelectOuter = Library:Create('Frame', {
-			BorderColor3 = Color3.new(0, 0, 0);
-			Position = UDim2.fromOffset(ToggleLabel.AbsolutePosition.X + ToggleLabel.AbsoluteSize.X + 4, ToggleLabel.AbsolutePosition.Y + 1);
-			Size = UDim2.new(0, 66, 0, 48);
-			Visible = false;
-			ZIndex = 14;
-			Parent = ScreenGui;
+		local DisplayLabel = Library:CreateLabel({
+			Position = UDim2.new(0, 3, 0, 0);
+			Size = UDim2.new(1, -4, 1, 0);
+			TextSize = 12;
+			Text = Info.Default;
+			TextWrapped = false;
+			ZIndex = 9;
+			Parent = PickInner;
 		});
 
-		Library:ApplyCorner(ModeSelectOuter, 2);
+		local function AutoSizePill(text)
+			local w = select(1, Library:GetTextBounds(tostring(text or ''), Library.Font, 12));
+			PickOuter.Size = UDim2.new(0, math.clamp(w + 18, 42, 96), 0, 17);
+		end;
 
-		ToggleLabel:GetPropertyChangedSignal('AbsolutePosition'):Connect(function()
-			local Inset = GetGuiInsetOffset();
-			ModeSelectOuter.Position = UDim2.fromOffset(
-				ToggleLabel.AbsolutePosition.X + ToggleLabel.AbsoluteSize.X + 4 - Inset.X,
-				ToggleLabel.AbsolutePosition.Y + 1 - Inset.Y
-			);
+		AutoSizePill(Info.Default);
+
+		local Picking = false;
+		local HoveringPick = false;
+
+		local function RefreshPickVisuals()
+			local Active = Picking or HoveringPick;
+			local TargetBg = Picking and Library.AccentColor or (HoveringPick and Library:GetLighterColor(Library.ElevatedColor, 1.28) or Library.ElevatedColor);
+			local TargetBorder = Active and Library.AccentColor or Library.OutlineColor;
+
+			TweenService:Create(PickInner, TweenInfo.new(0.12, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
+				BackgroundColor3 = TargetBg;
+				BorderColor3 = TargetBorder;
+			}):Play();
+
+			TweenService:Create(PickStroke, TweenInfo.new(0.12, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
+				Color = TargetBorder;
+				Transparency = Active and 0.05 or 0.35;
+			}):Play();
+
+			TweenService:Create(PickOuter, TweenInfo.new(0.12, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
+				Position = UDim2.new(0, 0, 0, HoveringPick and -1 or 0);
+			}):Play();
+
+			PickOuter.BorderColor3 = Active and Library.AccentColor or Library.Black;
+		end;
+
+		PickOuter.MouseEnter:Connect(function()
+			if Library:MouseIsOverOpenedFrame() then return; end;
+			HoveringPick = true;
+			RefreshPickVisuals();
 		end);
 
-		local ModeSelectInner = Library:Create('Frame', {
-			BackgroundColor3 = Library.BackgroundColor;
-			BorderColor3 = Library.OutlineColor;
-			BorderMode = Enum.BorderMode.Inset;
-			Size = UDim2.new(1, 0, 1, 0);
-			ZIndex = 15;
-			Parent = ModeSelectOuter;
-		});
+		PickOuter.MouseLeave:Connect(function()
+			HoveringPick = false;
+			RefreshPickVisuals();
+		end);
 
-		Library:ApplyBorder(ModeSelectInner, 'OutlineColor', 1, 0.25);
-		Library:AddToRegistry(ModeSelectInner, { BackgroundColor3 = 'BackgroundColor'; BorderColor3 = 'OutlineColor'; });
+		-- Context Menu (Modes + Copy flag)
+		local ContextMenu = {};
+		do
+			ContextMenu.Container = Library:Create('Frame', {
+				BackgroundColor3 = Color3.new(0, 0, 0);
+				BorderColor3 = Color3.new(0, 0, 0);
+				Size = UDim2.new(0, 118, 0, 0);
+				Visible = false;
+				ZIndex = 24;
+				Parent = ScreenGui;
+			});
 
-		Library:Create('UIListLayout', {
-			FillDirection = Enum.FillDirection.Vertical;
-			SortOrder = Enum.SortOrder.LayoutOrder;
-			Parent = ModeSelectInner;
-		});
+			Library:ApplyCorner(ContextMenu.Container, 3);
+			Library.ColorPickerFrames[ContextMenu.Container] = true;
+
+			ContextMenu.Inner = Library:Create('Frame', {
+				BackgroundColor3 = Library.BackgroundColor;
+				BorderColor3 = Library.OutlineColor;
+				BorderMode = Enum.BorderMode.Inset;
+				Size = UDim2.fromScale(1, 1);
+				ZIndex = 25;
+				Parent = ContextMenu.Container;
+			});
+
+			Library:ApplyCorner(ContextMenu.Inner, 3);
+			Library:ApplyBorder(ContextMenu.Inner, 'OutlineColor', 1, 0.25);
+			Library:AddToRegistry(ContextMenu.Inner, { BackgroundColor3 = 'BackgroundColor'; BorderColor3 = 'OutlineColor'; });
+
+			local MenuTopBar = Library:Create('Frame', {
+				BackgroundColor3 = Library.AccentColor;
+				BorderSizePixel = 0;
+				Size = UDim2.new(1, 0, 0, 2);
+				ZIndex = 26;
+				Parent = ContextMenu.Inner;
+			});
+			Library:AddToRegistry(MenuTopBar, { BackgroundColor3 = 'AccentColor'; });
+
+			local Layout = Library:Create('UIListLayout', {
+				Name = 'Layout';
+				FillDirection = Enum.FillDirection.Vertical;
+				SortOrder = Enum.SortOrder.LayoutOrder;
+				Parent = ContextMenu.Inner;
+			});
+
+			Library:Create('UIPadding', {
+				Name = 'Padding';
+				PaddingTop = UDim.new(0, 4);
+				PaddingBottom = UDim.new(0, 4);
+				PaddingLeft = UDim.new(0, 6);
+				PaddingRight = UDim.new(0, 6);
+				Parent = ContextMenu.Inner;
+			});
+
+			local function updateMenuPosition()
+				local Inset = GetGuiInsetOffset();
+				ContextMenu.Container.Position = UDim2.fromOffset(
+					PickOuter.AbsolutePosition.X - Inset.X,
+					PickOuter.AbsolutePosition.Y + PickOuter.AbsoluteSize.Y + 4 - Inset.Y
+				);
+			end;
+
+			local function updateMenuSize()
+				local maxW = 96;
+				for _, child in next, ContextMenu.Inner:GetChildren() do
+					if child:IsA('TextLabel') then
+						maxW = math.max(maxW, child.TextBounds.X + 18);
+					end;
+				end;
+				ContextMenu.Container.Size = UDim2.fromOffset(maxW, Layout.AbsoluteContentSize.Y + 10);
+			end;
+
+			PickOuter:GetPropertyChangedSignal('AbsolutePosition'):Connect(updateMenuPosition);
+			Layout:GetPropertyChangedSignal('AbsoluteContentSize'):Connect(updateMenuSize);
+			task.spawn(updateMenuPosition);
+			task.spawn(updateMenuSize);
+
+			function ContextMenu:Show()
+				for Frame, _ in next, Library.OpenedFrames do
+					if Frame.Name == 'KeyPickerMenu' then
+						Frame.Visible = false;
+						Library.OpenedFrames[Frame] = nil;
+					end;
+				end;
+				updateMenuPosition();
+				updateMenuSize();
+				ContextMenu.Container.Name = 'KeyPickerMenu';
+				ContextMenu.Container.Visible = true;
+				Library.OpenedFrames[ContextMenu.Container] = true;
+			end;
+
+			function ContextMenu:Hide()
+				ContextMenu.Container.Visible = false;
+				Library.OpenedFrames[ContextMenu.Container] = nil;
+			end;
+
+			function ContextMenu:AddOption(Str, Callback, IsSelectedFn)
+				local Label = Library:CreateLabel({
+					Active = false;
+					Size = UDim2.new(1, 0, 0, 17);
+					TextSize = 13;
+					Text = Str;
+					TextXAlignment = Enum.TextXAlignment.Left;
+					ZIndex = 27;
+					Parent = ContextMenu.Inner;
+				});
+
+				local function RefreshOpt()
+					local Selected = IsSelectedFn and IsSelectedFn() or false;
+					Label.TextColor3 = Selected and Library.AccentColor or Library.FontColor;
+				end;
+
+				Label.MouseEnter:Connect(function()
+					Label.TextColor3 = Library.AccentColor;
+					Label.Position = UDim2.fromOffset(2, 0);
+				end);
+
+				Label.MouseLeave:Connect(function()
+					Label.Position = UDim2.fromOffset(0, 0);
+					RefreshOpt();
+				end);
+
+				Label.InputBegan:Connect(function(Input)
+					if Input.UserInputType == Enum.UserInputType.MouseButton1 then
+						Callback(RefreshOpt);
+					end;
+				end);
+
+				return Label, RefreshOpt;
+			end;
+
+			local Modes = Info.Modes or { 'Always', 'Toggle', 'Hold' };
+			local ModeRefreshers = {};
+
+			for _, Mode in next, Modes do
+				local _, RefreshOpt = ContextMenu:AddOption(Mode, function()
+					KeyPicker.Mode = Mode;
+					for _, fn in next, ModeRefreshers do fn(); end;
+					KeyPicker:Update();
+					ContextMenu:Hide();
+					Library:AttemptSave();
+				end, function()
+					return KeyPicker.Mode == Mode;
+				end);
+				table.insert(ModeRefreshers, RefreshOpt);
+			end;
+
+			-- Divider inside context menu
+			local MenuDiv = Library:Create('Frame', {
+				BackgroundColor3 = Library.OutlineColor;
+				BackgroundTransparency = 0.5;
+				BorderSizePixel = 0;
+				Size = UDim2.new(1, 0, 0, 1);
+				ZIndex = 26;
+				Parent = ContextMenu.Inner;
+			});
+			Library:AddToRegistry(MenuDiv, { BackgroundColor3 = 'OutlineColor'; });
+
+			-- Copy flag option (copies the parent toggle's flag if one exists, else the keypicker's flag)
+			ContextMenu:AddOption('Copy flag', function()
+				local FlagToCopy = ParentObj.Flag or KeyPicker.Flag;
+				if FlagToCopy and FlagToCopy ~= '' then
+					pcall(setclipboard, tostring(FlagToCopy));
+					Library:Notify('Copied flag: ' .. tostring(FlagToCopy), 2);
+				else
+					Library:Notify('No flag found for this keypicker.', 2);
+				end;
+				ContextMenu:Hide();
+			end);
+		end;
 
 		local ContainerLabel = Library:CreateLabel({
 			TextXAlignment = Enum.TextXAlignment.Left;
@@ -1562,52 +1776,6 @@ do
 			ZIndex = 110;
 			Parent = Library.KeybindContainer;
 		}, true);
-
-		local Modes = Info.Modes or { 'Always', 'Toggle', 'Hold' };
-		local ModeButtons = {};
-
-		for _, Mode in next, Modes do
-			local ModeButton = {};
-
-			local Label = Library:CreateLabel({
-				Active = false;
-				Size = UDim2.new(1, 0, 0, 16);
-				TextSize = 13;
-				Text = Mode;
-				ZIndex = 16;
-				Parent = ModeSelectInner;
-			});
-
-			function ModeButton:Select()
-				for _, Button in next, ModeButtons do
-					Button:Deselect();
-				end;
-
-				KeyPicker.Mode = Mode;
-				Label.TextColor3 = Library.AccentColor;
-				Library.RegistryMap[Label].Properties.TextColor3 = 'AccentColor';
-				ModeSelectOuter.Visible = false;
-			end;
-
-			function ModeButton:Deselect()
-				KeyPicker.Mode = nil;
-				Label.TextColor3 = Library.FontColor;
-				Library.RegistryMap[Label].Properties.TextColor3 = 'FontColor';
-			end;
-
-			Label.InputBegan:Connect(function(Input)
-				if Input.UserInputType == Enum.UserInputType.MouseButton1 then
-					ModeButton:Select();
-					Library:AttemptSave();
-				end;
-			end);
-
-			if Mode == KeyPicker.Mode then
-				ModeButton:Select();
-			end;
-
-			ModeButtons[Mode] = ModeButton;
-		end;
 
 		function KeyPicker:Update()
 			if Info.NoUI then return; end;
@@ -1654,8 +1822,9 @@ do
 		function KeyPicker:SetValue(Data)
 			local Key, Mode = Data[1], Data[2];
 			DisplayLabel.Text = Key;
+			AutoSizePill(Key);
 			KeyPicker.Value = Key;
-			if ModeButtons[Mode] then ModeButtons[Mode]:Select(); end;
+			if Mode then KeyPicker.Mode = Mode; end;
 			KeyPicker:Update();
 		end;
 
@@ -1672,11 +1841,11 @@ do
 			Library:SafeCallback(KeyPicker.Clicked, KeyPicker.Toggled);
 		end;
 
-		local Picking = false;
-
 		PickOuter.InputBegan:Connect(function(Input)
 			if Input.UserInputType == Enum.UserInputType.MouseButton1 and not Library:MouseIsOverOpenedFrame() then
+				ContextMenu:Hide();
 				Picking = true;
+				RefreshPickVisuals();
 				DisplayLabel.Text = '';
 				local Break;
 				local Text = '';
@@ -1706,7 +1875,9 @@ do
 					Break = true;
 					Picking = false;
 					DisplayLabel.Text = Key or 'None';
+					AutoSizePill(DisplayLabel.Text);
 					KeyPicker.Value = Key or 'None';
+					RefreshPickVisuals();
 
 					Library:SafeCallback(KeyPicker.ChangedCallback, Input.KeyCode or Input.UserInputType);
 					Library:SafeCallback(KeyPicker.Changed, Input.KeyCode or Input.UserInputType);
@@ -1714,7 +1885,11 @@ do
 					Event:Disconnect();
 				end);
 			elseif Input.UserInputType == Enum.UserInputType.MouseButton2 and not Library:MouseIsOverOpenedFrame() then
-				ModeSelectOuter.Visible = true;
+				if ContextMenu.Container.Visible then
+					ContextMenu:Hide();
+				else
+					ContextMenu:Show();
+				end;
 			end;
 		end);
 
@@ -1739,10 +1914,8 @@ do
 			end;
 
 			if Input.UserInputType == Enum.UserInputType.MouseButton1 then
-				local AbsPos, AbsSize = ModeSelectOuter.AbsolutePosition, ModeSelectOuter.AbsoluteSize;
-				if Mouse.X < AbsPos.X or Mouse.X > AbsPos.X + AbsSize.X
-					or Mouse.Y < (AbsPos.Y - 20 - 1) or Mouse.Y > AbsPos.Y + AbsSize.Y then
-					ModeSelectOuter.Visible = false;
+				if ContextMenu.Container.Visible and not Library:IsMouseOverFrame(ContextMenu.Container) and not Library:IsMouseOverFrame(PickOuter) then
+					ContextMenu:Hide();
 				end;
 			end;
 		end));
@@ -1751,6 +1924,7 @@ do
 			if (not Picking) then KeyPicker:Update(); end;
 		end));
 
+		RefreshPickVisuals();
 		KeyPicker:Update();
 		Options[Idx] = KeyPicker;
 		return self;
@@ -2149,6 +2323,7 @@ do
 		local Toggle = {
 			Value = Info.Default or false;
 			Type = 'Toggle';
+			Flag = tostring(Idx);
 			Callback = Info.Callback or function(Value) end;
 			Addons = {};
 			ColorPickers = {};
@@ -2405,8 +2580,9 @@ do
 		local Groupbox = self;
 		local Container = Groupbox.Container;
 
+		local DropdownTitle = nil;
 		if not Info.Compact then
-			Library:CreateLabel({
+			DropdownTitle = Library:CreateLabel({
 				Size = UDim2.new(1, 0, 0, 13);
 				TextSize = 14;
 				Text = Info.Text;
@@ -2439,7 +2615,7 @@ do
 		});
 
 		Library:ApplyCorner(DropdownInner, 3);
-		Library:ApplyBorder(DropdownInner, 'OutlineColor', 1, 0.35);
+		local DropdownStroke = Library:ApplyBorder(DropdownInner, 'OutlineColor', 1, 0.35);
 		Library:AddToRegistry(DropdownInner, { BackgroundColor3 = 'ElevatedColor'; BorderColor3 = 'OutlineColor'; });
 
 		local DropdownArrow = Library:Create('ImageLabel', {
@@ -2464,7 +2640,50 @@ do
 			Parent = DropdownInner;
 		});
 
-		Library:OnHighlight(DropdownOuter, DropdownOuter, { BorderColor3 = 'AccentColor' }, { BorderColor3 = 'Black' });
+		local HoveringDropdown = false;
+		local DropdownOpen = false;
+
+		local function RefreshDropdownVisuals()
+			local Active = HoveringDropdown or DropdownOpen;
+			local BaseFill = Library.ElevatedColor;
+			local TargetColor = Active and Library:GetLighterColor(BaseFill, 1.32) or BaseFill;
+			local TargetBorder = Active and Library.AccentColor or Library.OutlineColor;
+
+			TweenService:Create(DropdownInner, TweenInfo.new(0.12, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
+				BackgroundColor3 = TargetColor;
+				BorderColor3 = TargetBorder;
+			}):Play();
+
+			TweenService:Create(DropdownStroke, TweenInfo.new(0.12, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
+				Color = TargetBorder;
+				Transparency = Active and 0.05 or 0.35;
+			}):Play();
+
+			TweenService:Create(ItemList, TweenInfo.new(0.12, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
+				Position = UDim2.new(0, HoveringDropdown and 10 or 8, 0, 0);
+				TextColor3 = Active and Library:GetLighterColor(Library.FontColor, 1.05) or Library.FontColor;
+			}):Play();
+
+			if DropdownTitle then
+				TweenService:Create(DropdownTitle, TweenInfo.new(0.12, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
+					Position = UDim2.fromOffset(HoveringDropdown and 2 or 0, 0);
+					TextColor3 = Active and Library:GetLighterColor(Library.FontColor, 1.05) or Library.FontColor;
+				}):Play();
+			end;
+
+			DropdownOuter.BorderColor3 = Active and Library.AccentColor or Library.Black;
+		end;
+
+		DropdownOuter.MouseEnter:Connect(function()
+			if Library:MouseIsOverOpenedFrame() then return; end;
+			HoveringDropdown = true;
+			RefreshDropdownVisuals();
+		end);
+
+		DropdownOuter.MouseLeave:Connect(function()
+			HoveringDropdown = false;
+			RefreshDropdownVisuals();
+		end);
 
 		if type(Info.Tooltip) == 'string' then Library:AddToolTip(Info.Tooltip, DropdownOuter); end;
 
@@ -2641,12 +2860,16 @@ do
 		end;
 
 		function Dropdown:OpenDropdown()
+			DropdownOpen = true;
+			RefreshDropdownVisuals();
 			ListOuter.Visible = true;
 			Library.OpenedFrames[ListOuter] = true;
 			TweenService:Create(DropdownArrow, TweenInfo.new(0.12), { Rotation = 180 }):Play();
 		end;
 
 		function Dropdown:CloseDropdown()
+			DropdownOpen = false;
+			RefreshDropdownVisuals();
 			ListOuter.Visible = false;
 			Library.OpenedFrames[ListOuter] = nil;
 			TweenService:Create(DropdownArrow, TweenInfo.new(0.12), { Rotation = 0 }):Play();
