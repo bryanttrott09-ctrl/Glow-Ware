@@ -1,5 +1,5 @@
 -- Glow-Ware UI Library (Slate Graphite + Snowfall + Exact Wireframe + Quarter-Circle Resize + Hover-Guarded Toggles + Game Detector + Backdrop Dim)
--- Zero-lag toggle + ImageLabel arrow cursor when open, normal cursor when closed + flat sliders + DualSlider
+-- Zero-lag toggle + ImageLabel arrow cursor (replaces system cursor while open) + flat sliders + DualSlider
 -- Enhanced KeyPickers (Copy config context menu, auto-sizing pill, hover animations) + Toggle-matched hover animations on Dropdowns & Sliders
 local InputService = game:GetService('UserInputService');
 local TextService = game:GetService('TextService');
@@ -4068,6 +4068,7 @@ function Library:CreateWindow(...)
 
 	local Toggled = false;
 	local CursorMoveConn = nil;
+	local CursorStepConn = nil;
 	local IconGuardConn = nil;
 	local SavedMouseIconEnabled = nil;
 	local SavedMouseIcon = nil;
@@ -4080,19 +4081,31 @@ function Library:CreateWindow(...)
 		CursorOutline.Position = UDim2.fromOffset(X - 1, Y - 2);
 	end;
 
+	local function ForceHideSystemCursor()
+		if InputService.MouseIconEnabled then
+			InputService.MouseIconEnabled = false;
+		end;
+		pcall(function()
+			if Mouse.Icon ~= '' then
+				Mouse.Icon = '';
+			end;
+		end);
+	end;
+
 	local function SetCustomCursorEnabled(Enabled)
 		if Enabled then
 			if SavedMouseIconEnabled == nil then
 				SavedMouseIconEnabled = InputService.MouseIconEnabled;
 			end;
 			if SavedMouseIcon == nil then
-				SavedMouseIcon = Mouse.Icon;
+				pcall(function() SavedMouseIcon = Mouse.Icon; end);
 			end;
 
 			CursorOutline.Visible = true;
 			CursorArrow.Visible = true;
 			CursorArrow.ImageColor3 = Library.AccentColor;
 			PlaceCursor(InputService:GetMouseLocation());
+			ForceHideSystemCursor();
 
 			if not CursorMoveConn then
 				CursorMoveConn = InputService.InputChanged:Connect(function(Input)
@@ -4102,14 +4115,18 @@ function Library:CreateWindow(...)
 				end);
 			end;
 
-			if InputService.MouseIconEnabled then
-				InputService.MouseIconEnabled = false;
+			if not CursorStepConn then
+				CursorStepConn = RenderStepped:Connect(function()
+					if not Toggled then return; end;
+					PlaceCursor(InputService:GetMouseLocation());
+					ForceHideSystemCursor();
+				end);
 			end;
 
 			if not IconGuardConn then
 				IconGuardConn = InputService:GetPropertyChangedSignal('MouseIconEnabled'):Connect(function()
 					if Toggled and InputService.MouseIconEnabled then
-						InputService.MouseIconEnabled = false;
+						ForceHideSystemCursor();
 					end;
 				end);
 			end;
@@ -4117,6 +4134,10 @@ function Library:CreateWindow(...)
 			if CursorMoveConn then
 				CursorMoveConn:Disconnect();
 				CursorMoveConn = nil;
+			end;
+			if CursorStepConn then
+				CursorStepConn:Disconnect();
+				CursorStepConn = nil;
 			end;
 			if IconGuardConn then
 				IconGuardConn:Disconnect();
