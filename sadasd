@@ -1,5 +1,5 @@
 -- Glow-Ware UI Library (Slate Graphite + Snowfall + Exact Wireframe + Quarter-Circle Resize + Hover-Guarded Toggles + Game Detector + Backdrop Dim)
--- Zero-lag toggle + stable single custom Drawing cursor
+-- Zero-lag toggle + exclusive custom Drawing cursor when open, normal cursor when closed
 local InputService = game:GetService('UserInputService');
 local TextService = game:GetService('TextService');
 local GuiService = game:GetService('GuiService');
@@ -3676,60 +3676,84 @@ function Library:CreateWindow(...)
 
 	local Toggled = false;
 	local CursorConn = nil;
+	local IconGuardConn = nil;
 	local CursorTri, CursorOutlineTri = nil, nil;
-	local SavedMouseIconEnabled = nil;
 	local SavedMouseIcon = nil;
-	local LastIconCheck = 0;
+
+	local function SetDrawingCursorVisible(Visible)
+		if CursorTri then
+			pcall(function() CursorTri.Visible = Visible; end);
+		end;
+		if CursorOutlineTri then
+			pcall(function() CursorOutlineTri.Visible = Visible; end);
+		end;
+	end;
+
+	local function ForceHideSystemCursor()
+		if InputService.MouseIconEnabled then
+			InputService.MouseIconEnabled = false;
+		end;
+		if Mouse.Icon ~= '' then
+			pcall(function() Mouse.Icon = ''; end);
+		end;
+	end;
 
 	local function SetCustomCursorEnabled(Enabled)
 		if Enabled then
-			if SavedMouseIconEnabled == nil then
-				SavedMouseIconEnabled = InputService.MouseIconEnabled;
-			end;
 			if SavedMouseIcon == nil then
 				SavedMouseIcon = Mouse.Icon;
 			end;
 
-			InputService.MouseIconEnabled = false;
-			pcall(function() Mouse.Icon = ''; end);
+			ForceHideSystemCursor();
 
 			if Drawing then
 				if not CursorTri then
 					CursorTri = Drawing.new('Triangle');
 					CursorTri.Thickness = 1;
 					CursorTri.Filled = true;
+					CursorTri.ZIndex = 10000;
 				end;
 				if not CursorOutlineTri then
 					CursorOutlineTri = Drawing.new('Triangle');
 					CursorOutlineTri.Thickness = 1;
 					CursorOutlineTri.Filled = false;
 					CursorOutlineTri.Color = Color3.new(0, 0, 0);
+					CursorOutlineTri.ZIndex = 10001;
 				end;
-				CursorTri.Visible = true;
-				CursorOutlineTri.Visible = true;
+				SetDrawingCursorVisible(true);
+			end;
+
+			if not IconGuardConn then
+				IconGuardConn = InputService:GetPropertyChangedSignal('MouseIconEnabled'):Connect(function()
+					if Toggled and InputService.MouseIconEnabled then
+						InputService.MouseIconEnabled = false;
+					end;
+				end);
 			end;
 
 			if not CursorConn then
 				CursorConn = RenderStepped:Connect(function()
-					if not Toggled or not CursorTri then return; end;
-
-					local now = os.clock();
-					if now - LastIconCheck >= 0.25 then
-						LastIconCheck = now;
-						if InputService.MouseIconEnabled then
-							InputService.MouseIconEnabled = false;
-						end;
+					if not Toggled then
+						SetDrawingCursorVisible(false);
+						return;
 					end;
 
-					local mPos = InputService:GetMouseLocation();
-					local a = Vector2.new(mPos.X, mPos.Y);
-					local b = Vector2.new(mPos.X + 16, mPos.Y + 6);
-					local c = Vector2.new(mPos.X + 6, mPos.Y + 16);
+					ForceHideSystemCursor();
 
-					CursorTri.Color = Library.AccentColor;
-					CursorTri.PointA, CursorTri.PointB, CursorTri.PointC = a, b, c;
-					if CursorOutlineTri then
-						CursorOutlineTri.PointA, CursorOutlineTri.PointB, CursorOutlineTri.PointC = a, b, c;
+					if CursorTri then
+						local mPos = InputService:GetMouseLocation();
+						local a = Vector2.new(mPos.X, mPos.Y);
+						local b = Vector2.new(mPos.X + 16, mPos.Y + 6);
+						local c = Vector2.new(mPos.X + 6, mPos.Y + 16);
+
+						CursorTri.Color = Library.AccentColor;
+						CursorTri.Visible = true;
+						CursorTri.PointA, CursorTri.PointB, CursorTri.PointC = a, b, c;
+
+						if CursorOutlineTri then
+							CursorOutlineTri.Visible = true;
+							CursorOutlineTri.PointA, CursorOutlineTri.PointB, CursorOutlineTri.PointC = a, b, c;
+						end;
 					end;
 				end);
 			end;
@@ -3738,19 +3762,19 @@ function Library:CreateWindow(...)
 				CursorConn:Disconnect();
 				CursorConn = nil;
 			end;
-			if CursorTri then
-				pcall(function() CursorTri.Visible = false; end);
+			if IconGuardConn then
+				IconGuardConn:Disconnect();
+				IconGuardConn = nil;
 			end;
-			if CursorOutlineTri then
-				pcall(function() CursorOutlineTri.Visible = false; end);
-			end;
+
+			SetDrawingCursorVisible(false);
+
+			InputService.MouseIconEnabled = true;
 			if SavedMouseIcon ~= nil then
 				pcall(function() Mouse.Icon = SavedMouseIcon; end);
 				SavedMouseIcon = nil;
-			end;
-			if SavedMouseIconEnabled ~= nil then
-				InputService.MouseIconEnabled = SavedMouseIconEnabled;
-				SavedMouseIconEnabled = nil;
+			else
+				pcall(function() Mouse.Icon = ''; end);
 			end;
 		end;
 	end;
@@ -3786,8 +3810,8 @@ function Library:CreateWindow(...)
 				end;
 			end;
 			table.clear(Library.OpenedFrames);
-			SetCustomCursorEnabled(false);
 			Outer.Visible = false;
+			SetCustomCursorEnabled(false);
 		else
 			Outer.Visible = true;
 			SetCustomCursorEnabled(true);
