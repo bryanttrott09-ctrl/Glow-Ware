@@ -19,7 +19,7 @@ ProtectGui(ScreenGui);
 
 ScreenGui.Name = 'GlowWare_SlateSnow_UI';
 ScreenGui.ResetOnSpawn = false;
-ScreenGui.IgnoreGuiInset = false; -- Matches AbsolutePosition / Mouse coordinates 1:1
+ScreenGui.IgnoreGuiInset = false;
 ScreenGui.ZIndexBehavior = Enum.ZIndexBehavior.Global;
 ScreenGui.Parent = CoreGui;
 
@@ -34,7 +34,6 @@ local Library = {
     RegistryMap = {};
     HudRegistry = {};
 
-    -- Refined Slate Graphite palette
     FontColor = Color3.fromRGB(238, 240, 244);
     MutedTextColor = Color3.fromRGB(148, 155, 165);
     MainColor = Color3.fromRGB(25, 27, 30);
@@ -230,7 +229,6 @@ function Library:IsMouseOverColorPicker(ToggleObj)
     return false;
 end;
 
--- Exact Wireframe Drag behavior (creates wireframe immediately on click, moves only wireframe while dragging, snaps on release)
 function Library:MakeWireframeDraggable(Instance, Cutoff, IsWindow)
     if IsWindow == nil then IsWindow = true; end;
     Instance.Active = true;
@@ -2863,9 +2861,17 @@ function Library:Notify(Text, Time)
     end);
 end;
 
+local PlaceOverrides = {
+    [17625359962] = 'RIVALS';
+};
+
 local function GetCurrentGameName()
     if type(Library.GameName) == 'string' and Library.GameName ~= '' then
         return Library.GameName;
+    end;
+
+    if PlaceOverrides[game.PlaceId] then
+        return PlaceOverrides[game.PlaceId];
     end;
 
     local ok, info = pcall(function()
@@ -2876,7 +2882,7 @@ local function GetCurrentGameName()
         return info.Name;
     end;
 
-    return 'Place ' .. tostring(game.PlaceId);
+    return 'PLACE ' .. tostring(game.PlaceId);
 end;
 
 function Library:CreateWindow(...)
@@ -2925,6 +2931,7 @@ function Library:CreateWindow(...)
     Library:MakeWireframeDraggable(Outer, 30, true);
 
     local Inner = Library:Create('Frame', {
+        Name = 'Inner';
         BackgroundColor3 = Library.MainColor;
         BorderColor3 = Library.AccentColor;
         BorderMode = Enum.BorderMode.Inset;
@@ -2949,7 +2956,6 @@ function Library:CreateWindow(...)
 
     Library:AddToRegistry(HeaderAccent, { BackgroundColor3 = 'AccentColor'; });
 
-    -- Centered title
     local WindowLabel = Library:CreateLabel({
         Position = UDim2.new(0, 120, 0, 2);
         Size = UDim2.new(1, -240, 0, 24);
@@ -2960,38 +2966,58 @@ function Library:CreateWindow(...)
         Parent = Inner;
     });
 
-    -- Top-right detected game label
-    local GameLabel = Library:CreateLabel({
-        Position = UDim2.new(1, -180, 0, 2);
+    -- Top-right detected game label (matches MapNameLabel style & Rivals override)
+    local MapNameLabel = Library:CreateLabel({
+        Name = 'MapNameLabel';
+        AnchorPoint = Vector2.new(1, 0);
+        Position = UDim2.new(1, -8, 0, 2);
         Size = UDim2.new(0, 168, 0, 24);
-        Text = Config.GameName or 'Detecting...';
-        TextColor3 = Library.MutedTextColor;
+        Text = Config.GameName or 'Loading...';
+        TextColor3 = Library.AccentColor;
         TextSize = 13;
         TextTruncate = Enum.TextTruncate.AtEnd;
         TextXAlignment = Enum.TextXAlignment.Right;
         ZIndex = 3;
         Parent = Inner;
     });
-    Library:RemoveFromRegistry(GameLabel);
-    Library:AddToRegistry(GameLabel, { TextColor3 = 'MutedTextColor'; });
+    Library:RemoveFromRegistry(MapNameLabel);
+    Library:AddToRegistry(MapNameLabel, { TextColor3 = 'AccentColor'; });
 
-    function Window:SetGameName(Name)
-        Library.GameName = tostring(Name or '');
-        GameLabel.Text = Library.GameName;
+    local LockedGameName = nil;
+    local GuardingText = false;
+
+    local function ApplyLabelText(text)
+        GuardingText = true;
+        MapNameLabel.Text = text;
+        GuardingText = false;
+    end;
+
+    MapNameLabel:GetPropertyChangedSignal('Text'):Connect(function()
+        if GuardingText or not LockedGameName then return; end;
+        if MapNameLabel.Text ~= LockedGameName then
+            ApplyLabelText(LockedGameName);
+        end;
+    end);
+
+    function Window:SetGameName(Name, Lock)
+        local formatted = tostring(Name or '');
+        Library.GameName = formatted;
+        LockedGameName = (Lock ~= false) and formatted or nil;
+        ApplyLabelText(formatted);
     end;
 
     function Library:RefreshGameName()
         task.spawn(function()
             local detected = GetCurrentGameName();
             Library.GameName = detected;
-            if GameLabel and GameLabel.Parent then
-                GameLabel.Text = detected;
+            if MapNameLabel and MapNameLabel.Parent then
+                Window:SetGameName(detected, detected == 'RIVALS');
             end;
         end);
     end;
 
     if Config.GameName then
-        Window:SetGameName(Config.GameName);
+        Window:SetGameName(Config.GameName, true);
     else
         Library:RefreshGameName();
     end;
@@ -3063,7 +3089,6 @@ function Library:CreateWindow(...)
     Library:ApplyBorder(TabContainer, 'OutlineColor', 1, 0.35);
     Library:AddToRegistry(TabContainer, { BackgroundColor3 = 'MainColor'; BorderColor3 = 'OutlineColor'; });
 
-    -- Quarter-circle corner resize handle (matches screenshot)
     local ResizeClip = Library:Create('Frame', {
         Name = 'ResizeHandle';
         AnchorPoint = Vector2.new(1, 1);
@@ -3077,7 +3102,6 @@ function Library:CreateWindow(...)
         Parent = Outer;
     });
 
-    -- Offset circle so only the bottom-right quadrant is visible inside ResizeClip
     local ResizeWedge = Library:Create('Frame', {
         Name = 'ResizeWedge';
         BackgroundColor3 = Color3.fromRGB(71, 119, 182);
