@@ -1,6 +1,7 @@
--- Glow-Ware UI Library (Slate Graphite + Snowfall + Wireframe Drag/Resize + Santa Hat)
+-- Glow-Ware UI Library (Slate Graphite + Snowfall + Exact Wireframe + Resize + Hover-Guarded Toggles + Realistic Santa Hat)
 local InputService = game:GetService('UserInputService');
 local TextService = game:GetService('TextService');
+local GuiService = game:GetService('GuiService');
 local CoreGui = game:GetService('CoreGui');
 local Teams = game:GetService('Teams');
 local Players = game:GetService('Players');
@@ -17,7 +18,7 @@ ProtectGui(ScreenGui);
 
 ScreenGui.Name = 'GlowWare_SlateSnow_UI';
 ScreenGui.ResetOnSpawn = false;
-ScreenGui.IgnoreGuiInset = true;
+ScreenGui.IgnoreGuiInset = false; -- Matches AbsolutePosition / Mouse coordinates 1:1
 ScreenGui.ZIndexBehavior = Enum.ZIndexBehavior.Global;
 ScreenGui.Parent = CoreGui;
 
@@ -52,6 +53,7 @@ local Library = {
     ResizeCallbacks = {};
     SnowParticles = {};
     SnowEnabled = true;
+    MenuOpen = false;
     SnowDensity = 55;
     NotifyOnError = true;
 
@@ -77,6 +79,14 @@ table.insert(Library.Signals, RenderStepped:Connect(function(Delta)
         Library.CurrentRainbowColor = Color3.fromHSV(Hue, 0.22, 0.92);
     end;
 end));
+
+local function GetGuiInsetOffset()
+    local topLeftInset = GuiService:GetGuiInset();
+    if ScreenGui.IgnoreGuiInset then
+        return Vector2.zero;
+    end;
+    return Vector2.new(topLeftInset.X, topLeftInset.Y);
+end;
 
 local function GetPlayersString()
     local PlayerList = Players:GetPlayers();
@@ -224,9 +234,9 @@ function Library:CreateWireframeOverlay(Name, ZIndex)
         Parent = Frame;
     });
 
-    local CornerDash = Library:Create('Frame', {
+    local Fill = Library:Create('Frame', {
         BackgroundColor3 = Library.AccentColor;
-        BackgroundTransparency = 0.88;
+        BackgroundTransparency = 0.9;
         BorderSizePixel = 0;
         Size = UDim2.fromScale(1, 1);
         ZIndex = Frame.ZIndex;
@@ -234,9 +244,19 @@ function Library:CreateWireframeOverlay(Name, ZIndex)
     });
 
     Library:AddToRegistry(Stroke, { Color = 'AccentColor'; });
-    Library:AddToRegistry(CornerDash, { BackgroundColor3 = 'AccentColor'; });
+    Library:AddToRegistry(Fill, { BackgroundColor3 = 'AccentColor'; });
 
     return Frame, Stroke;
+end;
+
+local function SyncWireframeToInstance(WireFrame, Inst, OverridePos, OverrideSize)
+    local Inset = GetGuiInsetOffset();
+    local AbsPos = OverridePos or Inst.AbsolutePosition;
+    local AbsSize = OverrideSize or Inst.AbsoluteSize;
+
+    WireFrame.AnchorPoint = Vector2.zero;
+    WireFrame.Position = UDim2.fromOffset(AbsPos.X - Inset.X, AbsPos.Y - Inset.Y);
+    WireFrame.Size = UDim2.fromOffset(AbsSize.X, AbsSize.Y);
 end;
 
 function Library:MakeWireframeDraggable(Instance, Cutoff)
@@ -245,32 +265,38 @@ function Library:MakeWireframeDraggable(Instance, Cutoff)
 
     Instance.InputBegan:Connect(function(Input)
         if Input.UserInputType == Enum.UserInputType.MouseButton1 then
-            local ObjPos = Vector2.new(
-                Mouse.X - Instance.AbsolutePosition.X,
-                Mouse.Y - Instance.AbsolutePosition.Y
-            );
+            local Inset = GetGuiInsetOffset();
+            local MouseNow = Vector2.new(Mouse.X, Mouse.Y);
+            local AbsPos = Instance.AbsolutePosition;
+            local AbsSize = Instance.AbsoluteSize;
+            local OffsetFromTopLeft = MouseNow - AbsPos;
 
-            if ObjPos.Y > (Cutoff or 40) then
+            if OffsetFromTopLeft.Y > (Cutoff or 40) then
                 return;
             end;
 
-            local StartPos = Instance.Position;
-            WireFrame.Position = StartPos;
-            WireFrame.Size = UDim2.fromOffset(Instance.AbsoluteSize.X, Instance.AbsoluteSize.Y);
-            WireFrame.AnchorPoint = Instance.AnchorPoint;
+            SyncWireframeToInstance(WireFrame, Instance, AbsPos, AbsSize);
             WireFrame.Visible = true;
 
             while InputService:IsMouseButtonPressed(Enum.UserInputType.MouseButton1) do
-                local TargetX = Mouse.X - ObjPos.X + (Instance.Size.X.Offset * Instance.AnchorPoint.X);
-                local TargetY = Mouse.Y - ObjPos.Y + (Instance.Size.Y.Offset * Instance.AnchorPoint.Y);
-                WireFrame.Position = UDim2.new(0, TargetX, 0, TargetY);
-                WireFrame.Size = UDim2.fromOffset(Instance.AbsoluteSize.X, Instance.AbsoluteSize.Y);
+                local CurrentMouse = Vector2.new(Mouse.X, Mouse.Y);
+                local NewTopLeft = CurrentMouse - OffsetFromTopLeft;
+                WireFrame.AnchorPoint = Vector2.zero;
+                WireFrame.Position = UDim2.fromOffset(NewTopLeft.X - Inset.X, NewTopLeft.Y - Inset.Y);
+                WireFrame.Size = UDim2.fromOffset(AbsSize.X, AbsSize.Y);
                 RenderStepped:Wait();
             end;
 
-            local FinalPos = WireFrame.Position;
+            local FinalTopLeftX = WireFrame.Position.X.Offset + Inset.X;
+            local FinalTopLeftY = WireFrame.Position.Y.Offset + Inset.Y;
             WireFrame.Visible = false;
-            Instance.Position = FinalPos;
+
+            Instance.Position = UDim2.new(
+                0,
+                FinalTopLeftX + (AbsSize.X * Instance.AnchorPoint.X) - Inset.X,
+                0,
+                FinalTopLeftY + (AbsSize.Y * Instance.AnchorPoint.Y) - Inset.Y
+            );
         end;
     end);
 end;
@@ -319,10 +345,7 @@ function Library:AddToolTip(InfoStr, HoverInstance)
     local IsHovering = false;
 
     HoverInstance.MouseEnter:Connect(function()
-        if Library:MouseIsOverOpenedFrame() then
-            return;
-        end;
-
+        if Library:MouseIsOverOpenedFrame() then return; end;
         IsHovering = true;
         Tooltip.Position = UDim2.fromOffset(Mouse.X + 15, Mouse.Y + 12);
         Tooltip.Visible = true;
@@ -342,25 +365,17 @@ end;
 function Library:OnHighlight(HighlightInstance, Instance, Properties, PropertiesDefault)
     HighlightInstance.MouseEnter:Connect(function()
         local Reg = Library.RegistryMap[Instance];
-
         for Property, ColorIdx in next, Properties do
             Instance[Property] = Library[ColorIdx] or ColorIdx;
-
-            if Reg and Reg.Properties[Property] then
-                Reg.Properties[Property] = ColorIdx;
-            end;
+            if Reg and Reg.Properties[Property] then Reg.Properties[Property] = ColorIdx; end;
         end;
     end);
 
     HighlightInstance.MouseLeave:Connect(function()
         local Reg = Library.RegistryMap[Instance];
-
         for Property, ColorIdx in next, PropertiesDefault do
             Instance[Property] = Library[ColorIdx] or ColorIdx;
-
-            if Reg and Reg.Properties[Property] then
-                Reg.Properties[Property] = ColorIdx;
-            end;
+            if Reg and Reg.Properties[Property] then Reg.Properties[Property] = ColorIdx; end;
         end;
     end);
 end;
@@ -368,7 +383,6 @@ end;
 function Library:MouseIsOverOpenedFrame()
     for Frame, _ in next, Library.OpenedFrames do
         local AbsPos, AbsSize = Frame.AbsolutePosition, Frame.AbsoluteSize;
-
         if Mouse.X >= AbsPos.X and Mouse.X <= AbsPos.X + AbsSize.X
             and Mouse.Y >= AbsPos.Y and Mouse.Y <= AbsPos.Y + AbsSize.Y then
             return true;
@@ -377,17 +391,12 @@ function Library:MouseIsOverOpenedFrame()
 end;
 
 function Library:IsMouseOverFrame(Frame)
-    if not Frame or not Frame.Visible then
-        return false;
-    end;
-
+    if not Frame or not Frame.Visible then return false; end;
     local AbsPos, AbsSize = Frame.AbsolutePosition, Frame.AbsoluteSize;
-
     if Mouse.X >= AbsPos.X and Mouse.X <= AbsPos.X + AbsSize.X
         and Mouse.Y >= AbsPos.Y and Mouse.Y <= AbsPos.Y + AbsSize.Y then
         return true;
     end;
-
     return false;
 end;
 
@@ -426,44 +435,28 @@ Library.AccentColorDark = Library:GetDarkerColor(Library.AccentColor);
 
 function Library:AddToRegistry(Instance, Properties, IsHud)
     local Idx = #Library.Registry + 1;
-    local Data = {
-        Instance = Instance;
-        Properties = Properties;
-        Idx = Idx;
-    };
-
+    local Data = { Instance = Instance; Properties = Properties; Idx = Idx; };
     table.insert(Library.Registry, Data);
     Library.RegistryMap[Instance] = Data;
-
-    if IsHud then
-        table.insert(Library.HudRegistry, Data);
-    end;
+    if IsHud then table.insert(Library.HudRegistry, Data); end;
 end;
 
 function Library:RemoveFromRegistry(Instance)
     local Data = Library.RegistryMap[Instance];
-
     if Data then
         for Idx = #Library.Registry, 1, -1 do
-            if Library.Registry[Idx] == Data then
-                table.remove(Library.Registry, Idx);
-            end;
+            if Library.Registry[Idx] == Data then table.remove(Library.Registry, Idx); end;
         end;
-
         for Idx = #Library.HudRegistry, 1, -1 do
-            if Library.HudRegistry[Idx] == Data then
-                table.remove(Library.HudRegistry, Idx);
-            end;
+            if Library.HudRegistry[Idx] == Data then table.remove(Library.HudRegistry, Idx); end;
         end;
-
         Library.RegistryMap[Instance] = nil;
     end;
 end;
 
 function Library:UpdateColorsUsingRegistry()
     Library.AccentColorDark = Library:GetDarkerColor(Library.AccentColor);
-
-    for Idx, Object in next, Library.Registry do
+    for _, Object in next, Library.Registry do
         for Property, ColorIdx in next, Object.Properties do
             if type(ColorIdx) == 'string' then
                 Object.Instance[Property] = Library[ColorIdx];
@@ -478,7 +471,7 @@ function Library:GiveSignal(Signal)
     table.insert(Library.Signals, Signal);
 end;
 
--- < Background Snowfall System >
+-- < Background Snowfall System (Only visible when UI is open) >
 local SnowLayer = Library:Create('Frame', {
     Name = 'SnowBackground';
     BackgroundTransparency = 1;
@@ -486,9 +479,13 @@ local SnowLayer = Library:Create('Frame', {
     Position = UDim2.fromScale(0, 0);
     ZIndex = 0;
     ClipsDescendants = true;
-    Visible = true;
+    Visible = false;
     Parent = ScreenGui;
 });
+
+local function RefreshSnowVisibility()
+    SnowLayer.Visible = Library.SnowEnabled and Library.MenuOpen;
+end;
 
 local function CreateSnowflake(RandomY)
     local Viewport = workspace.CurrentCamera and workspace.CurrentCamera.ViewportSize or Vector2.new(1920, 1080);
@@ -525,11 +522,8 @@ end;
 local function RebuildSnowflakes(Count)
     for i = #Library.SnowParticles, 1, -1 do
         local Particle = table.remove(Library.SnowParticles, i);
-        if Particle and Particle.Frame then
-            Particle.Frame:Destroy();
-        end;
+        if Particle and Particle.Frame then Particle.Frame:Destroy(); end;
     end;
-
     for i = 1, (Count or Library.SnowDensity) do
         table.insert(Library.SnowParticles, CreateSnowflake(true));
     end;
@@ -537,7 +531,12 @@ end;
 
 function Library:SetSnowEnabled(Enabled)
     Library.SnowEnabled = not not Enabled;
-    SnowLayer.Visible = Library.SnowEnabled;
+    RefreshSnowVisibility();
+end;
+
+function Library:SetMenuOpenState(IsOpen)
+    Library.MenuOpen = not not IsOpen;
+    RefreshSnowVisibility();
 end;
 
 function Library:SetSnowIntensity(Density)
@@ -549,9 +548,7 @@ RebuildSnowflakes(Library.SnowDensity);
 
 local SnowElapsed = 0;
 table.insert(Library.Signals, RenderStepped:Connect(function(Delta)
-    if not Library.SnowEnabled or #Library.SnowParticles == 0 then
-        return;
-    end;
+    if not SnowLayer.Visible or #Library.SnowParticles == 0 then return; end;
 
     SnowElapsed = SnowElapsed + Delta;
     local Viewport = workspace.CurrentCamera and workspace.CurrentCamera.ViewportSize or Vector2.new(1920, 1080);
@@ -577,31 +574,133 @@ function Library:Unload()
         local Connection = table.remove(Library.Signals, Idx);
         Connection:Disconnect();
     end;
-
     for i = #Library.SnowParticles, 1, -1 do
         local Particle = table.remove(Library.SnowParticles, i);
-        if Particle and Particle.Frame then
-            Particle.Frame:Destroy();
-        end;
+        if Particle and Particle.Frame then Particle.Frame:Destroy(); end;
     end;
-
-    if Library.OnUnload then
-        Library.OnUnload();
-    end;
-
+    if Library.OnUnload then Library.OnUnload(); end;
     ScreenGui:Destroy();
 end;
 
-function Library:OnUnload(Callback)
-    Library.OnUnload = Callback;
-end;
+function Library:OnUnload(Callback) Library.OnUnload = Callback; end;
 
 Library:GiveSignal(ScreenGui.DescendantRemoving:Connect(function(Instance)
-    if Library.RegistryMap[Instance] then
-        Library:RemoveFromRegistry(Instance);
-    end;
+    if Library.RegistryMap[Instance] then Library:RemoveFromRegistry(Instance); end;
     Library.ColorPickerFrames[Instance] = nil;
 end));
+
+-- < Realistic Multi-Part Santa Hat Builder >
+local function BuildRealisticSantaHat(Parent)
+    local Hat = Library:Create('Frame', {
+        Name = 'SantaHat';
+        BackgroundTransparency = 1;
+        Position = UDim2.fromOffset(-34, -44);
+        Size = UDim2.fromOffset(146, 92);
+        ZIndex = 45;
+        Parent = Parent;
+    });
+
+    local ConeBody = Library:Create('Frame', {
+        BackgroundColor3 = Color3.fromRGB(168, 28, 34);
+        BorderSizePixel = 0;
+        Position = UDim2.fromOffset(14, 18);
+        Size = UDim2.fromOffset(92, 46);
+        Rotation = -20;
+        ZIndex = 46;
+        Parent = Hat;
+    });
+    Library:ApplyCorner(ConeBody, 22);
+
+    Library:Create('UIGradient', {
+        Color = ColorSequence.new({
+            ColorSequenceKeypoint.new(0, Color3.fromRGB(214, 52, 58));
+            ColorSequenceKeypoint.new(0.55, Color3.fromRGB(166, 26, 32));
+            ColorSequenceKeypoint.new(1, Color3.fromRGB(108, 14, 19));
+        });
+        Rotation = 78;
+        Parent = ConeBody;
+    });
+
+    local FoldShadow = Library:Create('Frame', {
+        BackgroundColor3 = Color3.fromRGB(82, 10, 14);
+        BackgroundTransparency = 0.35;
+        BorderSizePixel = 0;
+        Position = UDim2.fromOffset(38, 26);
+        Size = UDim2.fromOffset(48, 10);
+        Rotation = -12;
+        ZIndex = 47;
+        Parent = Hat;
+    });
+    Library:ApplyCorner(FoldShadow, 5);
+
+    local Tail = Library:Create('Frame', {
+        BackgroundColor3 = Color3.fromRGB(142, 22, 28);
+        BorderSizePixel = 0;
+        Position = UDim2.fromOffset(78, 26);
+        Size = UDim2.fromOffset(52, 24);
+        Rotation = 24;
+        ZIndex = 46;
+        Parent = Hat;
+    });
+    Library:ApplyCorner(Tail, 12);
+
+    Library:Create('UIGradient', {
+        Color = ColorSequence.new({
+            ColorSequenceKeypoint.new(0, Color3.fromRGB(185, 36, 42));
+            ColorSequenceKeypoint.new(1, Color3.fromRGB(102, 14, 19));
+        });
+        Rotation = 90;
+        Parent = Tail;
+    });
+
+    local BrimPuffs = {
+        { x = 0,  y = 48, w = 34, h = 28, r = 14 },
+        { x = 22, y = 44, w = 36, h = 28, r = 14 },
+        { x = 46, y = 40, w = 36, h = 28, r = 14 },
+        { x = 70, y = 36, w = 32, h = 26, r = 13 },
+    };
+
+    for i, Puff in ipairs(BrimPuffs) do
+        local El = Library:Create('Frame', {
+            BackgroundColor3 = Color3.fromRGB(240, 242, 246);
+            BorderSizePixel = 0;
+            Position = UDim2.fromOffset(Puff.x, Puff.y);
+            Size = UDim2.fromOffset(Puff.w, Puff.h);
+            Rotation = -12;
+            ZIndex = 49 + (i % 2);
+            Parent = Hat;
+        });
+        Library:ApplyCorner(El, Puff.r);
+        Library:Create('UIGradient', {
+            Color = ColorSequence.new({
+                ColorSequenceKeypoint.new(0, Color3.fromRGB(255, 255, 255));
+                ColorSequenceKeypoint.new(1, Color3.fromRGB(190, 195, 203));
+            });
+            Rotation = 90;
+            Parent = El;
+        });
+    end;
+
+    local Pom = Library:Create('Frame', {
+        BackgroundColor3 = Color3.fromRGB(246, 248, 251);
+        BorderSizePixel = 0;
+        Position = UDim2.fromOffset(116, 36);
+        Size = UDim2.fromOffset(26, 26);
+        ZIndex = 51;
+        Parent = Hat;
+    });
+    Library:ApplyCorner(Pom, 13);
+    Library:Create('UIGradient', {
+        Color = ColorSequence.new({
+            ColorSequenceKeypoint.new(0, Color3.fromRGB(255, 255, 255));
+            ColorSequenceKeypoint.new(1, Color3.fromRGB(184, 189, 198));
+        });
+        Rotation = 115;
+        Parent = Pom;
+    });
+
+    return Hat;
+end;
 
 local BaseAddons = {};
 
@@ -666,7 +765,11 @@ do
         Library.ColorPickerFrames[PickerFrameOuter] = true;
 
         DisplayFrame:GetPropertyChangedSignal('AbsolutePosition'):Connect(function()
-            PickerFrameOuter.Position = UDim2.fromOffset(DisplayFrame.AbsolutePosition.X, DisplayFrame.AbsolutePosition.Y + 18);
+            local Inset = GetGuiInsetOffset();
+            PickerFrameOuter.Position = UDim2.fromOffset(
+                DisplayFrame.AbsolutePosition.X - Inset.X,
+                DisplayFrame.AbsolutePosition.Y - Inset.Y + 18
+            );
         end);
 
         local PickerFrameInner = Library:Create('Frame', {
@@ -899,9 +1002,10 @@ do
             });
 
             local function updateMenuPosition()
+                local Inset = GetGuiInsetOffset();
                 ContextMenu.Container.Position = UDim2.fromOffset(
-                    (DisplayFrame.AbsolutePosition.X + DisplayFrame.AbsoluteSize.X) + 4,
-                    DisplayFrame.AbsolutePosition.Y + 1
+                    (DisplayFrame.AbsolutePosition.X + DisplayFrame.AbsoluteSize.X) + 4 - Inset.X,
+                    DisplayFrame.AbsolutePosition.Y + 1 - Inset.Y
                 );
             end;
 
@@ -1247,7 +1351,11 @@ do
         Library:ApplyCorner(ModeSelectOuter, 2);
 
         ToggleLabel:GetPropertyChangedSignal('AbsolutePosition'):Connect(function()
-            ModeSelectOuter.Position = UDim2.fromOffset(ToggleLabel.AbsolutePosition.X + ToggleLabel.AbsoluteSize.X + 4, ToggleLabel.AbsolutePosition.Y + 1);
+            local Inset = GetGuiInsetOffset();
+            ModeSelectOuter.Position = UDim2.fromOffset(
+                ToggleLabel.AbsolutePosition.X + ToggleLabel.AbsoluteSize.X + 4 - Inset.X,
+                ToggleLabel.AbsolutePosition.Y + 1 - Inset.Y
+            );
         end);
 
         local ModeSelectInner = Library:Create('Frame', {
@@ -2282,7 +2390,11 @@ do
         Library:ApplyCorner(ListOuter, 2);
 
         local function RecalculateListPosition()
-            ListOuter.Position = UDim2.fromOffset(DropdownOuter.AbsolutePosition.X, DropdownOuter.AbsolutePosition.Y + DropdownOuter.Size.Y.Offset + 1);
+            local Inset = GetGuiInsetOffset();
+            ListOuter.Position = UDim2.fromOffset(
+                DropdownOuter.AbsolutePosition.X - Inset.X,
+                DropdownOuter.AbsolutePosition.Y + DropdownOuter.Size.Y.Offset + 1 - Inset.Y
+            );
         end;
 
         local function RecalculateListSize(YSize)
@@ -2865,61 +2977,7 @@ function Library:CreateWindow(...)
 
     Library:ApplyCorner(Outer, 3);
     Library:MakeWireframeDraggable(Outer, 28);
-
-    -- Large Santa hat covering part of the top-left corner
-    local SantaHat = Library:Create('Frame', {
-        Name = 'SantaHat';
-        BackgroundTransparency = 1;
-        Position = UDim2.fromOffset(-34, -36);
-        Size = UDim2.fromOffset(124, 78);
-        ZIndex = 40;
-        Parent = Outer;
-    });
-
-    local HatConeBase = Library:Create('Frame', {
-        BackgroundColor3 = Color3.fromRGB(185, 38, 44);
-        BorderSizePixel = 0;
-        Position = UDim2.fromOffset(10, 20);
-        Size = UDim2.fromOffset(88, 36);
-        Rotation = -14;
-        ZIndex = 41;
-        Parent = SantaHat;
-    });
-    Library:ApplyCorner(HatConeBase, 14);
-
-    local HatConeTip = Library:Create('Frame', {
-        BackgroundColor3 = Color3.fromRGB(165, 30, 36);
-        BorderSizePixel = 0;
-        Position = UDim2.fromOffset(58, 4);
-        Size = UDim2.fromOffset(52, 24);
-        Rotation = 18;
-        ZIndex = 41;
-        Parent = SantaHat;
-    });
-    Library:ApplyCorner(HatConeTip, 12);
-
-    local HatTrim = Library:Create('Frame', {
-        BackgroundColor3 = Color3.fromRGB(244, 246, 248);
-        BorderColor3 = Color3.fromRGB(140, 145, 152);
-        BorderSizePixel = 1;
-        Position = UDim2.fromOffset(2, 44);
-        Size = UDim2.fromOffset(96, 22);
-        Rotation = -10;
-        ZIndex = 43;
-        Parent = SantaHat;
-    });
-    Library:ApplyCorner(HatTrim, 9);
-
-    local HatPom = Library:Create('Frame', {
-        BackgroundColor3 = Color3.fromRGB(248, 250, 252);
-        BorderColor3 = Color3.fromRGB(140, 145, 152);
-        BorderSizePixel = 1;
-        Position = UDim2.fromOffset(96, 12);
-        Size = UDim2.fromOffset(24, 24);
-        ZIndex = 44;
-        Parent = SantaHat;
-    });
-    Library:ApplyCorner(HatPom, 12);
+    BuildRealisticSantaHat(Outer);
 
     local Inner = Library:Create('Frame', {
         BackgroundColor3 = Library.MainColor;
@@ -3018,7 +3076,7 @@ function Library:CreateWindow(...)
     Library:ApplyCorner(ResizeHandle, 2);
     Library:AddToRegistry(ResizeHandle, { BackgroundColor3 = 'ElevatedColor'; BorderColor3 = 'OutlineColor'; });
 
-    local ResizeGrip = Library:CreateLabel({
+    Library:CreateLabel({
         Size = UDim2.fromScale(1, 1);
         Text = '//';
         TextSize = 12;
@@ -3031,18 +3089,21 @@ function Library:CreateWindow(...)
 
     ResizeHandle.InputBegan:Connect(function(Input)
         if Input.UserInputType == Enum.UserInputType.MouseButton1 then
+            local Inset = GetGuiInsetOffset();
             local StartMouse = Vector2.new(Mouse.X, Mouse.Y);
+            local StartAbsPos = Outer.AbsolutePosition;
             local StartSize = Vector2.new(Outer.AbsoluteSize.X, Outer.AbsoluteSize.Y);
 
-            ResizeWireframe.AnchorPoint = Outer.AnchorPoint;
-            ResizeWireframe.Position = Outer.Position;
-            ResizeWireframe.Size = UDim2.fromOffset(StartSize.X, StartSize.Y);
+            SyncWireframeToInstance(ResizeWireframe, Outer, StartAbsPos, StartSize);
             ResizeWireframe.Visible = true;
 
             while InputService:IsMouseButtonPressed(Enum.UserInputType.MouseButton1) do
                 local Delta = Vector2.new(Mouse.X, Mouse.Y) - StartMouse;
                 local NewW = math.clamp(StartSize.X + Delta.X, MinSize.X, MaxSize.X);
                 local NewH = math.clamp(StartSize.Y + Delta.Y, MinSize.Y, MaxSize.Y);
+
+                ResizeWireframe.AnchorPoint = Vector2.zero;
+                ResizeWireframe.Position = UDim2.fromOffset(StartAbsPos.X - Inset.X, StartAbsPos.Y - Inset.Y);
                 ResizeWireframe.Size = UDim2.fromOffset(NewW, NewH);
                 RenderStepped:Wait();
             end;
@@ -3445,6 +3506,7 @@ function Library:CreateWindow(...)
         Fading = true;
         Toggled = (not Toggled);
         ModalElement.Modal = Toggled;
+        Library:SetMenuOpenState(Toggled);
 
         if Toggled then
             Outer.Visible = true;
