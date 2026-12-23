@@ -1,7 +1,7 @@
 -- Glow-Ware UI Library (Slate Graphite + Snowfall + Exact Wireframe + Resizing Module Grip + Top Active-Tab Indicator + Hover-Guarded Toggles + Game Detector + Backdrop Dim)
 -- Zero-lag toggle + ImageLabel arrow cursor (replaces system cursor while open) + flat sliders + DualSlider
 -- Enhanced KeyPickers (Copy config context menu, auto-sizing pill, hover animations) + Toggle-matched hover animations on Dropdowns, Sliders & Inputs
--- Smooth UIScale + token-guarded open/close transitions + Integrated ThemeManager & SaveManager
+-- FocusBar & per-tween textbox animations + token-guarded smooth Quart open/close transitions + Integrated ThemeManager & SaveManager
 local HttpService = game:GetService('HttpService');
 local InputService = game:GetService('UserInputService');
 local TextService = game:GetService('TextService');
@@ -886,7 +886,7 @@ local function RefreshBackdropVisibility(FadeTime)
 	end;
 
 	if FadeTime and FadeTime > 0 then
-		BackdropTween = TweenService:Create(BackdropDim, TweenInfo.new(FadeTime, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
+		BackdropTween = TweenService:Create(BackdropDim, TweenInfo.new(FadeTime, Enum.EasingStyle.Quart, Enum.EasingDirection.Out), {
 			BackgroundTransparency = TargetTransparency;
 		});
 		BackdropTween:Play();
@@ -910,12 +910,12 @@ end;
 
 function Library:SetBackdropEnabled(Enabled)
 	Library.BackdropEnabled = not not Enabled;
-	RefreshBackdropVisibility(0.12);
+	RefreshBackdropVisibility(0.14);
 end;
 
 function Library:SetBackdropTransparency(Value)
 	Library.BackdropTransparency = math.clamp(tonumber(Value) or 0.42, 0, 0.95);
-	RefreshBackdropVisibility(0.12);
+	RefreshBackdropVisibility(0.14);
 end;
 
 local function CreateSnowflake(RandomY)
@@ -2400,6 +2400,19 @@ do
 		local TextBoxStroke = Library:ApplyBorder(TextBoxInner, 'OutlineColor', 1, 0.35);
 		Library:AddToRegistry(TextBoxInner, { BackgroundColor3 = 'MainColor'; BorderColor3 = 'OutlineColor'; });
 
+		local FocusBar = Library:Create('Frame', {
+			AnchorPoint = Vector2.new(0.5, 1);
+			BackgroundColor3 = Library.AccentColor;
+			BackgroundTransparency = 0.85;
+			BorderSizePixel = 0;
+			Position = UDim2.new(0.5, 0, 1, 0);
+			Size = UDim2.new(0, 0, 0, 2);
+			ZIndex = 8;
+			Parent = TextBoxInner;
+		});
+		Library:ApplyCorner(FocusBar, 1);
+		Library:AddToRegistry(FocusBar, { BackgroundColor3 = 'AccentColor'; });
+
 		if type(Info.Tooltip) == 'string' then Library:AddToolTip(Info.Tooltip, TextBoxOuter); end;
 
 		local BoxHolder = Library:Create('Frame', {
@@ -2431,37 +2444,57 @@ do
 
 		local HoveringInput = false;
 		local FocusedInput = false;
+		local InputTweens = {};
+
+		local function PlayInputTween(key, inst, info, goals)
+			if InputTweens[key] then
+				InputTweens[key]:Cancel();
+				InputTweens[key] = nil;
+			end;
+			local tw = TweenService:Create(inst, info, goals);
+			InputTweens[key] = tw;
+			tw:Play();
+		end;
 
 		local function RefreshInputVisuals()
 			local Active = FocusedInput or HoveringInput;
-			local TargetBg = FocusedInput
-				and Library:GetLighterColor(Library.ElevatedColor, 1.12)
-				or (HoveringInput and Library:GetLighterColor(Library.MainColor, 1.16) or Library.MainColor);
-			local TargetBorder = FocusedInput and Library.AccentColor or (HoveringInput and Library:GetLighterColor(Library.AccentColor, 0.85) or Library.OutlineColor);
+			local InfoTween = TweenInfo.new(0.16, Enum.EasingStyle.Quart, Enum.EasingDirection.Out);
 
-			TweenService:Create(TextBoxInner, TweenInfo.new(0.14, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
+			local TargetBg = FocusedInput
+				and Library:GetLighterColor(Library.ElevatedColor, 1.14)
+				or (HoveringInput and Library:GetLighterColor(Library.MainColor, 1.18) or Library.MainColor);
+			local TargetBorder = FocusedInput
+				and Library.AccentColor
+				or (HoveringInput and Library:GetLighterColor(Library.AccentColor, 0.85) or Library.OutlineColor);
+
+			PlayInputTween('inner', TextBoxInner, InfoTween, {
 				BackgroundColor3 = TargetBg;
 				BorderColor3 = TargetBorder;
-			}):Play();
+			});
 
-			TweenService:Create(TextBoxStroke, TweenInfo.new(0.14, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
+			PlayInputTween('stroke', TextBoxStroke, InfoTween, {
 				Color = TargetBorder;
-				Thickness = FocusedInput and 1.25 or 1;
-				Transparency = Active and 0.05 or 0.35;
-			}):Play();
+				Thickness = FocusedInput and 1.35 or 1;
+				Transparency = Active and 0.04 or 0.35;
+			});
 
-			TweenService:Create(TextBoxOuter, TweenInfo.new(0.14, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
+			PlayInputTween('outer', TextBoxOuter, InfoTween, {
 				BorderColor3 = Active and Library.AccentColor or Library.Black;
-			}):Play();
+			});
 
-			TweenService:Create(InputTitle, TweenInfo.new(0.14, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
-				Position = UDim2.fromOffset(Active and 2 or 0, 0);
-				TextColor3 = Active and Library:GetLighterColor(Library.FontColor, 1.05) or Library.FontColor;
-			}):Play();
+			PlayInputTween('title', InputTitle, InfoTween, {
+				Position = UDim2.fromOffset(Active and 3 or 0, 0);
+				TextColor3 = Active and Library:GetLighterColor(Library.FontColor, 1.06) or Library.FontColor;
+			});
 
-			TweenService:Create(BoxHolder, TweenInfo.new(0.14, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
-				Position = UDim2.new(0, FocusedInput and 8 or 6, 0, 0);
-			}):Play();
+			PlayInputTween('holder', BoxHolder, InfoTween, {
+				Position = UDim2.new(0, FocusedInput and 9 or 6, 0, 0);
+			});
+
+			PlayInputTween('focusBar', FocusBar, TweenInfo.new(0.20, Enum.EasingStyle.Quart, Enum.EasingDirection.Out), {
+				Size = FocusedInput and UDim2.new(1, -4, 0, 2) or UDim2.new(0, 0, 0, 2);
+				BackgroundTransparency = FocusedInput and 0.05 or 0.85;
+			});
 		end;
 
 		TextBoxOuter.MouseEnter:Connect(function()
@@ -4777,11 +4810,32 @@ function Library:CreateWindow(...)
 	local Toggled = false;
 	local ToggleAnimToken = 0;
 	local WindowTween = nil;
+	local WindowPosTween = nil;
+	local CloseHideTask = nil;
+	local BaseWindowPos = Outer.Position;
 	local CursorMoveConn = nil;
 	local CursorStepConn = nil;
 	local IconGuardConn = nil;
 	local SavedMouseIconEnabled = nil;
 	local SavedMouseIcon = nil;
+
+	Outer:GetPropertyChangedSignal('Position'):Connect(function()
+		if (not WindowPosTween) or WindowPosTween.PlaybackState ~= Enum.PlaybackState.Playing then
+			BaseWindowPos = Outer.Position;
+		end;
+	end);
+
+	local function CancelWindowMotion()
+		if WindowTween then
+			WindowTween:Cancel();
+			WindowTween = nil;
+		end;
+		if WindowPosTween then
+			WindowPosTween:Cancel();
+			WindowPosTween = nil;
+		end;
+		CloseHideTask = nil;
+	end;
 
 	local function PlaceCursor(Point)
 		local Inset = GetGuiInsetOffset();
@@ -4885,22 +4939,14 @@ function Library:CreateWindow(...)
 		end;
 	end;
 
-	local ToggleLock = false;
-
 	function Library:Toggle()
-		if ToggleLock then return; end;
-		ToggleLock = true;
-
 		ToggleAnimToken = ToggleAnimToken + 1;
 		local Token = ToggleAnimToken;
 
-		if WindowTween then
-			WindowTween:Cancel();
-			WindowTween = nil;
-		end;
+		CancelWindowMotion();
 
-		local OpenDuration = math.clamp(tonumber(Config.MenuFadeTime) or 0.14, 0.08, 0.24);
-		local CloseDuration = math.clamp(OpenDuration * 0.78, 0.07, 0.18);
+		local OpenDuration = math.clamp((tonumber(Config.MenuFadeTime) or 0.14) * 1.55, 0.18, 0.28);
+		local CloseDuration = math.clamp(OpenDuration * 0.78, 0.14, 0.22);
 
 		Toggled = not Toggled;
 		ModalElement.Modal = Toggled;
@@ -4913,31 +4959,56 @@ function Library:CreateWindow(...)
 				end;
 			end;
 			table.clear(Library.OpenedFrames);
-			SetCustomCursorEnabled(false);
+
+			local CurrentPos = Outer.Position;
+			BaseWindowPos = CurrentPos;
 
 			WindowTween = TweenService:Create(
 				WindowScale,
-				TweenInfo.new(CloseDuration, Enum.EasingStyle.Quad, Enum.EasingDirection.In),
-				{ Scale = 0.97; }
+				TweenInfo.new(CloseDuration, Enum.EasingStyle.Quart, Enum.EasingDirection.In),
+				{ Scale = 0.94; }
 			);
-			WindowTween:Play();
+			WindowPosTween = TweenService:Create(
+				Outer,
+				TweenInfo.new(CloseDuration, Enum.EasingStyle.Quart, Enum.EasingDirection.In),
+				{ Position = CurrentPos + UDim2.fromOffset(0, 8); }
+			);
 
+			WindowTween:Play();
+			WindowPosTween:Play();
+
+			CloseHideTask = Token;
 			task.delay(CloseDuration, function()
-				if ToggleAnimToken == Token and not Toggled then
+				if CloseHideTask == Token and ToggleAnimToken == Token and not Toggled then
 					Outer.Visible = false;
+					Outer.Position = BaseWindowPos;
+					WindowScale.Scale = 0.965;
+					SetCustomCursorEnabled(false);
 				end;
 			end);
 		else
-			WindowScale.Scale = 0.965;
-			Outer.Visible = true;
+			local TargetPos = BaseWindowPos;
+			if not Outer.Visible then
+				WindowScale.Scale = 0.94;
+				Outer.Position = TargetPos + UDim2.fromOffset(0, 10);
+				Outer.Visible = true;
+			end;
+
 			SetCustomCursorEnabled(true);
 
 			WindowTween = TweenService:Create(
 				WindowScale,
-				TweenInfo.new(OpenDuration, Enum.EasingStyle.Quad, Enum.EasingDirection.Out),
+				TweenInfo.new(OpenDuration, Enum.EasingStyle.Quart, Enum.EasingDirection.Out),
 				{ Scale = 1; }
 			);
+			WindowPosTween = TweenService:Create(
+				Outer,
+				TweenInfo.new(OpenDuration, Enum.EasingStyle.Quart, Enum.EasingDirection.Out),
+				{ Position = TargetPos; }
+			);
+
 			WindowTween:Play();
+			WindowPosTween:Play();
 
 			task.defer(function()
 				if ToggleAnimToken == Token and Toggled then
@@ -4945,8 +5016,6 @@ function Library:CreateWindow(...)
 				end;
 			end);
 		end;
-
-		ToggleLock = false;
 	end;
 
 	Library:GiveSignal(InputService.InputBegan:Connect(function(Input, Processed)
