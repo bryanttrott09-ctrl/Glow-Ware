@@ -1,5 +1,5 @@
 -- Glow-Ware UI Library (Slate Graphite + Snowfall + Exact Wireframe + Quarter-Circle Resize + Hover-Guarded Toggles + Game Detector + Backdrop Dim)
--- Zero-lag toggle + exclusive custom Drawing cursor when open, normal cursor when closed
+-- Zero-lag toggle + exclusive custom Drawing cursor when open, normal cursor when closed + notched end-cap sliders + DualSlider
 local InputService = game:GetService('UserInputService');
 local TextService = game:GetService('TextService');
 local GuiService = game:GetService('GuiService');
@@ -40,7 +40,7 @@ local Library = {
 	MainColor = Color3.fromRGB(25, 27, 30);
 	BackgroundColor = Color3.fromRGB(17, 18, 20);
 	ElevatedColor = Color3.fromRGB(34, 37, 42);
-	AccentColor = Color3.fromRGB(158, 168, 180);
+	AccentColor = Color3.fromRGB(71, 119, 182);
 	OutlineColor = Color3.fromRGB(58, 62, 69);
 	RiskColor = Color3.fromRGB(224, 96, 96);
 
@@ -484,6 +484,305 @@ end;
 
 function Library:GiveSignal(Signal)
 	table.insert(Library.Signals, Signal);
+end;
+
+-- < Shared Notched Slider Builder (Matches Screenshot End-Cap Notch + Tab Bar) >
+local function RoundNumber(Value, Rounding)
+	if not Rounding or Rounding <= 0 then return math.floor(Value + 0.5); end;
+	local mult = 10 ^ Rounding;
+	return math.floor(Value * mult + 0.5) / mult;
+end;
+
+local function CreateSliderControl(Parent, Info, OptionsTable, Idx)
+	local Slider = {
+		Value = Info.Default;
+		Min = Info.Min;
+		Max = Info.Max;
+		Rounding = Info.Rounding or 0;
+		Compact = Info.Compact or false;
+		HideMax = Info.HideMax or false;
+		Suffix = Info.Suffix or '';
+		Type = 'Slider';
+		Callback = Info.Callback or function(Value) end;
+	};
+
+	local Holder = Library:Create('Frame', {
+		BackgroundTransparency = 1;
+		Size = UDim2.new(1, -4, 0, Info.Compact and 20 or 35);
+		ZIndex = 5;
+		Parent = Parent;
+	});
+
+	if not Info.Compact then
+		local TitleLabel = Library:CreateLabel({
+			Size = UDim2.new(1, -4, 0, 14);
+			Position = UDim2.fromOffset(0, 0);
+			TextSize = 14;
+			Text = Info.Text;
+			TextXAlignment = Enum.TextXAlignment.Left;
+			TextYAlignment = Enum.TextYAlignment.Bottom;
+			ZIndex = 5;
+			Parent = Holder;
+		});
+		Slider.TitleLabel = TitleLabel;
+	end;
+
+	local SliderOuter = Library:Create('Frame', {
+		BackgroundColor3 = Color3.new(0, 0, 0);
+		BorderColor3 = Color3.new(0, 0, 0);
+		Position = UDim2.fromOffset(0, Info.Compact and 0 or 16);
+		Size = UDim2.new(1, 0, 0, 19);
+		ZIndex = 5;
+		Parent = Holder;
+	});
+
+	Library:ApplyCorner(SliderOuter, 3);
+	Library:AddToRegistry(SliderOuter, { BorderColor3 = 'Black'; });
+
+	local SliderInner = Library:Create('Frame', {
+		BackgroundColor3 = Library.MainColor;
+		BorderColor3 = Library.OutlineColor;
+		BorderMode = Enum.BorderMode.Inset;
+		Size = UDim2.new(1, 0, 1, 0);
+		ZIndex = 6;
+		Parent = SliderOuter;
+	});
+
+	Library:ApplyCorner(SliderInner, 3);
+	local SliderStroke = Library:ApplyBorder(SliderInner, 'OutlineColor', 1, 0.35);
+	Library:AddToRegistry(SliderInner, { BackgroundColor3 = 'MainColor'; BorderColor3 = 'OutlineColor'; });
+
+	-- Fill container (clips the fill + notched end-cap tab)
+	local FillClip = Library:Create('Frame', {
+		BackgroundTransparency = 1;
+		ClipsDescendants = true;
+		Position = UDim2.fromOffset(1, 1);
+		Size = UDim2.new(0, 0, 1, -2);
+		ZIndex = 7;
+		Parent = SliderInner;
+	});
+
+	local FillBody = Library:Create('Frame', {
+		BackgroundColor3 = Library.AccentColor;
+		BorderSizePixel = 0;
+		Position = UDim2.fromOffset(0, 0);
+		Size = UDim2.new(1, -11, 1, 0);
+		ZIndex = 7;
+		Parent = FillClip;
+	});
+	Library:ApplyCorner(FillBody, 2);
+	Library:AddToRegistry(FillBody, { BackgroundColor3 = 'AccentColor'; });
+
+	local FillGrad = Library:Create('UIGradient', {
+		Color = ColorSequence.new({
+			ColorSequenceKeypoint.new(0, Color3.fromRGB(255, 255, 255));
+			ColorSequenceKeypoint.new(1, Color3.fromRGB(190, 206, 228));
+		});
+		Rotation = 90;
+		Parent = FillBody;
+	});
+
+	-- Right-edge notched tab matching the screenshot
+	local EndCapGroup = Library:Create('Frame', {
+		AnchorPoint = Vector2.new(1, 0);
+		BackgroundTransparency = 1;
+		Position = UDim2.new(1, 0, 0, 0);
+		Size = UDim2.new(0, 11, 1, 0);
+		ZIndex = 8;
+		Parent = FillClip;
+	});
+
+	local CapBar = Library:Create('Frame', {
+		AnchorPoint = Vector2.new(1, 0);
+		BackgroundColor3 = Library.AccentColor;
+		BorderSizePixel = 0;
+		Position = UDim2.new(1, 0, 0, 0);
+		Size = UDim2.new(0, 4, 1, 0);
+		ZIndex = 8;
+		Parent = EndCapGroup;
+	});
+	Library:ApplyCorner(CapBar, 2);
+	Library:AddToRegistry(CapBar, { BackgroundColor3 = 'AccentColor'; });
+
+	local CapBridge = Library:Create('Frame', {
+		BackgroundColor3 = Library.AccentColor;
+		BorderSizePixel = 0;
+		Position = UDim2.new(0, 0, 0, 3);
+		Size = UDim2.new(1, -2, 1, -6);
+		ZIndex = 8;
+		Parent = EndCapGroup;
+	});
+	Library:AddToRegistry(CapBridge, { BackgroundColor3 = 'AccentColor'; });
+
+	-- Dark V-notch cutouts on top & bottom right of the fill
+	local TopNotch = Library:Create('Frame', {
+		AnchorPoint = Vector2.new(1, 0);
+		BackgroundColor3 = Library.MainColor;
+		BorderSizePixel = 0;
+		Position = UDim2.new(1, 2, 0, -2);
+		Rotation = 45;
+		Size = UDim2.fromOffset(7, 7);
+		ZIndex = 9;
+		Parent = EndCapGroup;
+	});
+	Library:AddToRegistry(TopNotch, { BackgroundColor3 = 'MainColor'; });
+
+	local BottomNotch = Library:Create('Frame', {
+		AnchorPoint = Vector2.new(1, 1);
+		BackgroundColor3 = Library.MainColor;
+		BorderSizePixel = 0;
+		Position = UDim2.new(1, 2, 1, 2);
+		Rotation = 45;
+		Size = UDim2.fromOffset(7, 7);
+		ZIndex = 9;
+		Parent = EndCapGroup;
+	});
+	Library:AddToRegistry(BottomNotch, { BackgroundColor3 = 'MainColor'; });
+
+	-- Subtle vertical thumb line at the tip
+	local ThumbLine = Library:Create('Frame', {
+		AnchorPoint = Vector2.new(1, 0.5);
+		BackgroundColor3 = Color3.fromRGB(240, 246, 255);
+		BackgroundTransparency = 0.25;
+		BorderSizePixel = 0;
+		Position = UDim2.new(1, -1, 0.5, 0);
+		Size = UDim2.new(0, 2, 1, -4);
+		ZIndex = 10;
+		Parent = FillClip;
+	});
+
+	local DisplayLabel = Library:CreateLabel({
+		Size = UDim2.new(1, 0, 1, 0);
+		TextSize = 13;
+		Text = '';
+		ZIndex = 11;
+		Parent = SliderInner;
+	});
+
+	local Hovering = false;
+	local Dragging = false;
+
+	local function RefreshVisuals()
+		local BaseFill = Library.AccentColor;
+		local ActiveFill = (Hovering or Dragging) and Library:GetLighterColor(BaseFill, 1.16) or BaseFill;
+		FillBody.BackgroundColor3 = ActiveFill;
+		CapBar.BackgroundColor3 = ActiveFill;
+		CapBridge.BackgroundColor3 = ActiveFill;
+
+		SliderStroke.Color = (Hovering or Dragging) and Library.AccentColor or Library.OutlineColor;
+		SliderStroke.Transparency = (Hovering or Dragging) and 0.1 or 0.35;
+		SliderOuter.BorderColor3 = (Hovering or Dragging) and Library.AccentColor or Library.Black;
+	end;
+
+	Library:OnHighlight(SliderOuter, SliderOuter, { BorderColor3 = 'AccentColor' }, { BorderColor3 = 'Black' });
+	if type(Info.Tooltip) == 'string' then Library:AddToolTip(Info.Tooltip, SliderOuter); end;
+
+	function Slider:UpdateColors()
+		RefreshVisuals();
+	end;
+
+	function Slider:Display()
+		local Suffix = Slider.Suffix;
+		if Slider.Compact then
+			DisplayLabel.Text = string.format('%s: %s%s', Info.Text or '', tostring(Slider.Value), Suffix);
+		elseif Slider.HideMax then
+			DisplayLabel.Text = string.format('%s%s', tostring(Slider.Value), Suffix);
+		else
+			DisplayLabel.Text = string.format('%s%s / %s%s', tostring(Slider.Value), Suffix, tostring(Slider.Max), Suffix);
+		end;
+
+		local InnerW = math.max(0, SliderInner.AbsoluteSize.X - 2);
+		local Ratio = Library:MapValue(Slider.Value, Slider.Min, Slider.Max, 0, 1);
+		local FillW = math.floor(InnerW * Ratio + 0.5);
+
+		if FillW <= 0 then
+			FillClip.Size = UDim2.new(0, 0, 1, -2);
+			FillClip.Visible = false;
+		else
+			FillClip.Visible = true;
+			local MinCapW = math.min(InnerW, 12);
+			FillClip.Size = UDim2.new(0, math.max(MinCapW, FillW), 1, -2);
+			local ShowCap = FillClip.AbsoluteSize.X >= 14;
+			EndCapGroup.Visible = ShowCap;
+			ThumbLine.Visible = ShowCap;
+			FillBody.Size = ShowCap and UDim2.new(1, -9, 1, 0) or UDim2.new(1, 0, 1, 0);
+		end;
+	end;
+
+	table.insert(Library.ResizeCallbacks, function()
+		Slider:Display();
+	end);
+
+	function Slider:OnChanged(Func)
+		Slider.Changed = Func;
+		Func(Slider.Value);
+	end;
+
+	function Slider:GetValueFromXOffset(X)
+		local Width = math.max(1, SliderInner.AbsoluteSize.X - 2);
+		return RoundNumber(Library:MapValue(X, 0, Width, Slider.Min, Slider.Max), Slider.Rounding);
+	end;
+
+	function Slider:SetValue(Str)
+		local Num = tonumber(Str);
+		if (not Num) then return; end;
+		Num = RoundNumber(math.clamp(Num, Slider.Min, Slider.Max), Slider.Rounding);
+		Slider.Value = Num;
+		Slider:Display();
+		Library:SafeCallback(Slider.Callback, Slider.Value);
+		Library:SafeCallback(Slider.Changed, Slider.Value);
+	end;
+
+	SliderInner.MouseEnter:Connect(function()
+		Hovering = true;
+		RefreshVisuals();
+	end);
+
+	SliderInner.MouseLeave:Connect(function()
+		Hovering = false;
+		RefreshVisuals();
+	end);
+
+	SliderInner.InputBegan:Connect(function(Input)
+		if Input.UserInputType == Enum.UserInputType.MouseButton1 and not Library:MouseIsOverOpenedFrame() then
+			Dragging = true;
+			RefreshVisuals();
+
+			local function UpdateFromMouse()
+				local MinX = SliderInner.AbsolutePosition.X + 1;
+				local Width = math.max(1, SliderInner.AbsoluteSize.X - 2);
+				local RelX = math.clamp(Mouse.X - MinX, 0, Width);
+				local nValue = Slider:GetValueFromXOffset(RelX);
+				if nValue ~= Slider.Value then
+					Slider.Value = nValue;
+					Slider:Display();
+					Library:SafeCallback(Slider.Callback, Slider.Value);
+					Library:SafeCallback(Slider.Changed, Slider.Value);
+				end;
+			end;
+
+			UpdateFromMouse();
+
+			while InputService:IsMouseButtonPressed(Enum.UserInputType.MouseButton1) do
+				UpdateFromMouse();
+				RenderStepped:Wait();
+			end;
+
+			Dragging = false;
+			RefreshVisuals();
+			Library:AttemptSave();
+		end;
+	end);
+
+	Slider.Holder = Holder;
+	Slider:Display();
+	RefreshVisuals();
+
+	if OptionsTable and Idx then
+		OptionsTable[Idx] = Slider;
+	end;
+
+	return Slider;
 end;
 
 -- < Full-Screen Darkened Backdrop (Only visible when UI is open) >
@@ -2108,176 +2407,71 @@ do
 	end;
 
 	function Funcs:AddSlider(Idx, Info)
-		assert(Info.Default, 'AddSlider: Missing default value.');
+		assert(Info.Default ~= nil, 'AddSlider: Missing default value.');
 		assert(Info.Text, 'AddSlider: Missing slider text.');
-		assert(Info.Min, 'AddSlider: Missing minimum value.');
-		assert(Info.Max, 'AddSlider: Missing maximum value.');
-		assert(Info.Rounding, 'AddSlider: Missing rounding value.');
-
-		local Slider = {
-			Value = Info.Default;
-			Min = Info.Min;
-			Max = Info.Max;
-			Rounding = Info.Rounding;
-			MaxSize = 232;
-			Type = 'Slider';
-			Callback = Info.Callback or function(Value) end;
-		};
+		assert(Info.Min ~= nil, 'AddSlider: Missing minimum value.');
+		assert(Info.Max ~= nil, 'AddSlider: Missing maximum value.');
+		assert(Info.Rounding ~= nil, 'AddSlider: Missing rounding value.');
 
 		local Groupbox = self;
 		local Container = Groupbox.Container;
 
-		if not Info.Compact then
-			Library:CreateLabel({
-				Size = UDim2.new(1, 0, 0, 13);
-				TextSize = 14;
-				Text = Info.Text;
-				TextXAlignment = Enum.TextXAlignment.Left;
-				TextYAlignment = Enum.TextYAlignment.Bottom;
-				ZIndex = 5;
-				Parent = Container;
-			});
-			Groupbox:AddBlank(3);
-		end;
+		local Slider = CreateSliderControl(Container, Info, Options, Idx);
+		Groupbox:AddBlank(Info.BlankSize or 6);
+		Groupbox:Resize();
+		return Slider;
+	end;
 
-		local SliderOuter = Library:Create('Frame', {
-			BackgroundColor3 = Color3.new(0, 0, 0);
-			BorderColor3 = Color3.new(0, 0, 0);
-			Size = UDim2.new(1, -4, 0, 17);
+	function Funcs:AddDualSlider(Idx, LeftInfo, RightInfo)
+		assert(type(LeftInfo) == 'table' and type(RightInfo) == 'table', 'AddDualSlider: Expected LeftInfo and RightInfo tables.');
+
+		local Groupbox = self;
+		local Container = Groupbox.Container;
+		local Gap = 6;
+
+		local RowHolder = Library:Create('Frame', {
+			BackgroundTransparency = 1;
+			Size = UDim2.new(1, -4, 0, 35);
 			ZIndex = 5;
 			Parent = Container;
 		});
 
-		Library:ApplyCorner(SliderOuter, 3);
-		Library:AddToRegistry(SliderOuter, { BorderColor3 = 'Black'; });
+		local LeftId = (type(Idx) == 'table' and Idx[1]) or (tostring(Idx) .. '_Left');
+		local RightId = (type(Idx) == 'table' and Idx[2]) or (tostring(Idx) .. '_Right');
 
-		local SliderInner = Library:Create('Frame', {
-			BackgroundColor3 = Library.MainColor;
-			BorderColor3 = Library.OutlineColor;
-			BorderMode = Enum.BorderMode.Inset;
-			Size = UDim2.new(1, 0, 1, 0);
-			ZIndex = 6;
-			Parent = SliderOuter;
-		});
+		local LeftSlider = CreateSliderControl(RowHolder, LeftInfo, Options, LeftId);
+		local RightSlider = CreateSliderControl(RowHolder, RightInfo, Options, RightId);
 
-		Library:ApplyCorner(SliderInner, 3);
-		Library:ApplyBorder(SliderInner, 'OutlineColor', 1, 0.35);
-		Library:AddToRegistry(SliderInner, { BackgroundColor3 = 'MainColor'; BorderColor3 = 'OutlineColor'; });
+		LeftSlider.Holder.Size = UDim2.new(0.5, -(Gap / 2), 1, 0);
+		LeftSlider.Holder.Position = UDim2.fromOffset(0, 0);
 
-		local Fill = Library:Create('Frame', {
-			BackgroundColor3 = Library.AccentColor;
-			BorderColor3 = Library.AccentColorDark;
-			Size = UDim2.new(0, 0, 1, 0);
-			ZIndex = 7;
-			Parent = SliderInner;
-		});
+		RightSlider.Holder.Size = UDim2.new(0.5, -(Gap / 2), 1, 0);
+		RightSlider.Holder.Position = UDim2.new(0.5, Gap / 2, 0, 0);
 
-		Library:ApplyCorner(Fill, 3);
-		Library:AddToRegistry(Fill, { BackgroundColor3 = 'AccentColor'; BorderColor3 = 'AccentColorDark'; });
+		local Dual = {
+			Type = 'DualSlider';
+			Left = LeftSlider;
+			Right = RightSlider;
+			Holder = RowHolder;
+		};
 
-		local HideBorderRight = Library:Create('Frame', {
-			BackgroundColor3 = Library.AccentColor;
-			BorderSizePixel = 0;
-			Position = UDim2.new(1, 0, 0, 0);
-			Size = UDim2.new(0, 1, 1, 0);
-			ZIndex = 8;
-			Parent = Fill;
-		});
-
-		Library:AddToRegistry(HideBorderRight, { BackgroundColor3 = 'AccentColor'; });
-
-		local DisplayLabel = Library:CreateLabel({
-			Size = UDim2.new(1, 0, 1, 0);
-			TextSize = 13;
-			Text = 'Infinite';
-			ZIndex = 9;
-			Parent = SliderInner;
-		});
-
-		Library:OnHighlight(SliderOuter, SliderOuter, { BorderColor3 = 'AccentColor' }, { BorderColor3 = 'Black' });
-
-		if type(Info.Tooltip) == 'string' then Library:AddToolTip(Info.Tooltip, SliderOuter); end;
-
-		function Slider:UpdateColors()
-			Fill.BackgroundColor3 = Library.AccentColor;
-			Fill.BorderColor3 = Library.AccentColorDark;
+		function Dual:SetValues(LeftVal, RightVal)
+			if LeftVal ~= nil then LeftSlider:SetValue(LeftVal); end;
+			if RightVal ~= nil then RightSlider:SetValue(RightVal); end;
 		end;
 
-		function Slider:Display()
-			local Suffix = Info.Suffix or '';
-			if Info.Compact then
-				DisplayLabel.Text = Info.Text .. ': ' .. Slider.Value .. Suffix;
-			elseif Info.HideMax then
-				DisplayLabel.Text = string.format('%s', Slider.Value .. Suffix);
-			else
-				DisplayLabel.Text = string.format('%s / %s', Slider.Value .. Suffix, Slider.Max .. Suffix);
-			end;
-
-			local Width = SliderInner.AbsoluteSize.X > 0 and SliderInner.AbsoluteSize.X or Slider.MaxSize;
-			local X = math.ceil(Library:MapValue(Slider.Value, Slider.Min, Slider.Max, 0, Width));
-			Fill.Size = UDim2.new(0, X, 1, 0);
-			HideBorderRight.Visible = not (X == Width or X == 0);
+		function Dual:GetValues()
+			return LeftSlider.Value, RightSlider.Value;
 		end;
 
-		table.insert(Library.ResizeCallbacks, function()
-			Slider:Display();
-		end);
-
-		function Slider:OnChanged(Func) Slider.Changed = Func; Func(Slider.Value); end;
-
-		local function Round(Value)
-			if Slider.Rounding == 0 then return math.floor(Value); end;
-			return tonumber(string.format('%.' .. Slider.Rounding .. 'f', Value));
-		end;
-
-		function Slider:GetValueFromXOffset(X)
-			local Width = SliderInner.AbsoluteSize.X > 0 and SliderInner.AbsoluteSize.X or Slider.MaxSize;
-			return Round(Library:MapValue(X, 0, Width, Slider.Min, Slider.Max));
-		end;
-
-		function Slider:SetValue(Str)
-			local Num = tonumber(Str);
-			if (not Num) then return; end;
-			Num = math.clamp(Num, Slider.Min, Slider.Max);
-			Slider.Value = Num;
-			Slider:Display();
-			Library:SafeCallback(Slider.Callback, Slider.Value);
-			Library:SafeCallback(Slider.Changed, Slider.Value);
-		end;
-
-		SliderInner.InputBegan:Connect(function(Input)
-			if Input.UserInputType == Enum.UserInputType.MouseButton1 and not Library:MouseIsOverOpenedFrame() then
-				local mPos = Mouse.X;
-				local gPos = Fill.Size.X.Offset;
-				local Diff = mPos - (Fill.AbsolutePosition.X + gPos);
-				local Width = SliderInner.AbsoluteSize.X > 0 and SliderInner.AbsoluteSize.X or Slider.MaxSize;
-
-				while InputService:IsMouseButtonPressed(Enum.UserInputType.MouseButton1) do
-					local nMPos = Mouse.X;
-					local nX = math.clamp(gPos + (nMPos - mPos) + Diff, 0, Width);
-					local nValue = Slider:GetValueFromXOffset(nX);
-					local OldValue = Slider.Value;
-					Slider.Value = nValue;
-					Slider:Display();
-
-					if nValue ~= OldValue then
-						Library:SafeCallback(Slider.Callback, Slider.Value);
-						Library:SafeCallback(Slider.Changed, Slider.Value);
-					end;
-
-					RenderStepped:Wait();
-				end;
-
-				Library:AttemptSave();
-			end;
-		end);
-
-		Slider:Display();
-		Groupbox:AddBlank(Info.BlankSize or 6);
+		Groupbox:AddBlank(6);
 		Groupbox:Resize();
 
-		Options[Idx] = Slider;
-		return Slider;
+		if type(Idx) == 'string' then
+			Options[Idx] = Dual;
+		end;
+
+		return Dual;
 	end;
 
 	function Funcs:AddDropdown(Idx, Info)
