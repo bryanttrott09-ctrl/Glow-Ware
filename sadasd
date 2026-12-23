@@ -1,4 +1,4 @@
--- Glow-Ware UI Library (Slate Graphite + Snowfall + Exact Wireframe Resize + Hover-Guarded Toggles)
+-- Glow-Ware UI Library (Slate Graphite + Snowfall + Exact Wireframe + Direct Resize + Hover-Guarded Toggles)
 local InputService = game:GetService('UserInputService');
 local TextService = game:GetService('TextService');
 local GuiService = game:GetService('GuiService');
@@ -603,197 +603,111 @@ Library:GiveSignal(ScreenGui.DescendantRemoving:Connect(function(Instance)
     Library.ColorPickerFrames[Instance] = nil;
 end));
 
--- Drag.resize wireframe logic (exact match to __ANTIBRAIN_MODULES.aE)
-local Pointer = {};
-
-function Pointer.pressed(input)
+-- Direct Corner Resize helpers (no wireframe outline, live target resizing)
+local function IsPointerPressed(input)
     return input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch;
 end;
 
-function Pointer.drag(life, input, move, finish)
-    local active = true;
-    local changedConn, endedConn;
+local function AttachCornerResize(target, minimum)
+    local grip = Library:Create('ImageButton', {
+        Name = 'ResizeGrip';
+        AnchorPoint = Vector2.new(1, 1);
+        Position = UDim2.new(1, -4, 1, -4);
+        Size = UDim2.fromOffset(20, 20);
+        BackgroundColor3 = Library.ElevatedColor;
+        BackgroundTransparency = 0.18;
+        BorderSizePixel = 0;
+        Image = '';
+        AutoButtonColor = false;
+        ZIndex = 60;
+        Parent = target;
+    });
 
-    local function stop()
-        if not active then return; end;
-        active = false;
-        if changedConn then changedConn:Disconnect(); end;
-        if endedConn then endedConn:Disconnect(); end;
-        if finish then finish(); end;
-    end;
+    Library:ApplyCorner(grip, 3);
+    local stroke = Library:ApplyBorder(grip, 'OutlineColor', 1, 0.35);
 
-    life:add(stop);
+    local diagA = Library:Create('Frame', {
+        BackgroundColor3 = Library.AccentColor;
+        BorderSizePixel = 0;
+        Size = UDim2.fromOffset(10, 1);
+        Position = UDim2.fromOffset(6, 13);
+        Rotation = -45;
+        ZIndex = 61;
+        Parent = grip;
+    });
 
-    changedConn = InputService.InputChanged:Connect(function(change)
-        if not active or life.closed then return; end;
-        if change.UserInputType == Enum.UserInputType.MouseMovement or change == input then
-            move(Vector2.new(change.Position.X, change.Position.Y));
-        end;
+    local diagB = Library:Create('Frame', {
+        BackgroundColor3 = Library.AccentColor;
+        BorderSizePixel = 0;
+        Size = UDim2.fromOffset(6, 1);
+        Position = UDim2.fromOffset(10, 15);
+        Rotation = -45;
+        ZIndex = 61;
+        Parent = grip;
+    });
+
+    Library:AddToRegistry(grip, { BackgroundColor3 = 'ElevatedColor'; });
+    Library:AddToRegistry(diagA, { BackgroundColor3 = 'AccentColor'; });
+    Library:AddToRegistry(diagB, { BackgroundColor3 = 'AccentColor'; });
+
+    local dragging = false;
+
+    grip.MouseEnter:Connect(function()
+        if dragging then return; end;
+        stroke.Color = Library.AccentColor;
+        stroke.Transparency = 0;
+        grip.BackgroundTransparency = 0.05;
     end);
 
-    endedConn = InputService.InputEnded:Connect(function(endInput)
-        if not active then return; end;
-        if endInput == input or endInput.UserInputType == Enum.UserInputType.Touch then
-            stop();
-        end;
+    grip.MouseLeave:Connect(function()
+        if dragging then return; end;
+        stroke.Color = Library.OutlineColor;
+        stroke.Transparency = 0.35;
+        grip.BackgroundTransparency = 0.18;
     end);
-end;
 
-local Scope = {};
-
-function Scope.own(life, inst)
-    life:add(function()
-        if inst and inst.Parent then
-            inst:Destroy();
-        end;
-    end);
-    return inst;
-end;
-
-local Failure = {};
-
-function Failure.capture(fn, ...)
-    local ok, err = pcall(fn, ...);
-    return ok and nil or err;
-end;
-
-local function createChildLife()
-    local life = { closed = false, callbacks = {} };
-
-    function life:add(cb)
-        if life.closed then
-            pcall(cb);
+    grip.InputBegan:Connect(function(input)
+        if not IsPointerPressed(input) or Library:MouseIsOverOpenedFrame() then
             return;
         end;
-        table.insert(life.callbacks, cb);
-    end;
 
-    function life:close()
-        if life.closed then return; end;
-        life.closed = true;
-        for i = #life.callbacks, 1, -1 do
-            pcall(life.callbacks[i]);
+        dragging = true;
+        local startSize = target.AbsoluteSize;
+        local dragStart = Vector2.new(input.Position.X, input.Position.Y);
+        stroke.Color = Library.AccentColor;
+        stroke.Transparency = 0;
+        grip.BackgroundTransparency = 0;
+
+        local changedConn, endedConn;
+
+        local function finish()
+            if not dragging then return; end;
+            dragging = false;
+            if changedConn then changedConn:Disconnect(); end;
+            if endedConn then endedConn:Disconnect(); end;
+            stroke.Color = Library.OutlineColor;
+            stroke.Transparency = 0.35;
+            grip.BackgroundTransparency = 0.18;
+            Library:NotifyResize();
         end;
-        table.clear(life.callbacks);
-    end;
 
-    return life;
-end;
+        changedConn = InputService.InputChanged:Connect(function(change)
+            if not dragging then return; end;
+            if change.UserInputType == Enum.UserInputType.MouseMovement or change == input then
+                local delta = Vector2.new(change.Position.X, change.Position.Y) - dragStart;
+                local newX = math.max(startSize.X + delta.X, minimum.X);
+                local newY = math.max(startSize.Y + delta.Y, minimum.Y);
+                target.Size = UDim2.fromOffset(newX, newY);
+                Library:NotifyResize();
+            end;
+        end);
 
-local Drag = {};
-
-local function outlineOf(target, layer, life)
-    local outline = Scope.own(life, Instance.new('Frame'));
-
-    outline.AnchorPoint = target.AnchorPoint;
-    outline.BackgroundTransparency = 1;
-    outline.Size = target.Size;
-    outline.Position = target.Position;
-
-    local stroke = Instance.new('UIStroke');
-    stroke.Parent = outline;
-
-    stroke.Color = Library.AccentColor;
-    local reg = { Instance = stroke; Properties = { Color = 'AccentColor'; }; };
-    table.insert(Library.Registry, reg);
-    Library.RegistryMap[stroke] = reg;
-
-    life:add(function()
-        Library:RemoveFromRegistry(stroke);
-    end);
-
-    outline.Parent = layer;
-    return outline;
-end;
-
-local function followOutline(target, layer, input, activate, restore, move, finish)
-    local life = createChildLife();
-    if life.closed then return; end;
-
-    life:add(restore);
-
-    local failure = Failure.capture(function()
-        local outline = outlineOf(target, layer, life);
-        activate();
-        if life.closed then return; end;
-
-        Pointer.drag(life, input, function(point)
-            move(outline, point);
-        end, function()
-            local commitFailure = Failure.capture(finish, outline);
-            life:close();
-            if commitFailure then
-                error(commitFailure, 0);
+        endedConn = InputService.InputEnded:Connect(function(endInput)
+            if endInput == input or endInput.UserInputType == Enum.UserInputType.Touch then
+                finish();
             end;
         end);
     end);
-
-    if failure then
-        life:close();
-        error(failure, 0);
-    end;
-end;
-
-function Drag.resize(target, minimum, layer)
-    local region = Instance.new('Frame');
-
-    region.BackgroundTransparency = 1;
-    region.BorderSizePixel = 0;
-    region.ClipsDescendants = true;
-    region.Size = UDim2.fromOffset(25, 25);
-    region.Position = UDim2.new(1, -25, 1, -25);
-    region.ZIndex = 1;
-    region.Parent = target;
-
-    local grip = Instance.new('ImageButton');
-
-    grip.Image = '';
-    grip.BackgroundTransparency = 0.5;
-    grip.BorderSizePixel = 0;
-    grip.Size = UDim2.fromScale(2, 2);
-    grip.ZIndex = 2;
-
-    local corner = Instance.new('UICorner');
-    corner.CornerRadius = UDim.new(0.5, 0);
-    corner.Parent = grip;
-
-    grip.BackgroundColor3 = Library.AccentColor;
-    Library:AddToRegistry(grip, { BackgroundColor3 = 'AccentColor'; });
-
-    grip.Parent = region;
-
-    Library:GiveSignal(grip.InputBegan:Connect(function(input)
-        if not Pointer.pressed(input) then
-            return;
-        end;
-
-        local bottomRight = target.AbsolutePosition + target.AbsoluteSize;
-        local offset = Vector2.new(input.Position.X, input.Position.Y) - bottomRight;
-
-        followOutline(
-            target,
-            layer,
-            input,
-            function()
-                grip.BackgroundTransparency = 1;
-            end,
-            function()
-                grip.BackgroundTransparency = 0.5;
-            end,
-            function(outline, point)
-                local size = point - offset - target.AbsolutePosition;
-
-                outline.Size = UDim2.fromOffset(
-                    math.max(size.X, minimum.X),
-                    math.max(size.Y, minimum.Y)
-                );
-            end,
-            function(outline)
-                target.Size = outline.Size;
-                Library:NotifyResize();
-            end
-        );
-    end));
 end;
 
 local BaseAddons = {};
@@ -3157,8 +3071,8 @@ function Library:CreateWindow(...)
     Library:ApplyBorder(TabContainer, 'OutlineColor', 1, 0.35);
     Library:AddToRegistry(TabContainer, { BackgroundColor3 = 'MainColor'; BorderColor3 = 'OutlineColor'; });
 
-    -- Wireframe corner resizing (bottom-right)
-    Drag.resize(Outer, MinSize, ScreenGui);
+    -- Direct corner resizing (bottom-right)
+    AttachCornerResize(Outer, MinSize);
 
     function Window:SetWindowTitle(Title) WindowLabel.Text = Title; end;
 
