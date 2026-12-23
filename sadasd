@@ -88,16 +88,33 @@ table.insert(Library.Signals, RenderStepped:Connect(function(Delta)
 end));
 
 local function GetGuiInsetOffset()
-	local topLeftInset = GuiService:GetGuiInset();
 	if ScreenGui.IgnoreGuiInset then
 		return Vector2.zero;
 	end;
-	return Vector2.new(topLeftInset.X, topLeftInset.Y);
+	local ok, topLeftInset = pcall(function()
+		return GuiService:GetGuiInset();
+	end);
+	if ok and typeof(topLeftInset) == 'Vector2' then
+		return topLeftInset;
+	end;
+	return Vector2.zero;
 end;
 
 local CachedInset = GetGuiInsetOffset();
-table.insert(Library.Signals, GuiService:GetPropertyChangedSignal('TopLeftInset'):Connect(function()
+
+local function BindViewportInsetRefresh()
+	local cam = workspace.CurrentCamera;
+	if cam then
+		table.insert(Library.Signals, cam:GetPropertyChangedSignal('ViewportSize'):Connect(function()
+			CachedInset = GetGuiInsetOffset();
+		end));
+	end;
+end;
+
+BindViewportInsetRefresh();
+table.insert(Library.Signals, workspace:GetPropertyChangedSignal('CurrentCamera'):Connect(function()
 	CachedInset = GetGuiInsetOffset();
+	BindViewportInsetRefresh();
 end));
 
 local function IsPointerPressed(Input)
@@ -4136,6 +4153,7 @@ function Library:CreateWindow(...)
 				pcall(function() SavedMouseIcon = Mouse.Icon; end);
 			end;
 
+			CachedInset = GetGuiInsetOffset();
 			local loc = InputService:GetMouseLocation();
 			PlaceCursorAt(loc.X, loc.Y);
 			CursorOutline.Visible = true;
@@ -4158,7 +4176,7 @@ function Library:CreateWindow(...)
 			end;
 
 			if not IconGuardConn then
-				IconGuardConn = InputService.MouseIconEnabledChanged:Connect(function()
+				IconGuardConn = InputService:GetPropertyChangedSignal('MouseIconEnabled'):Connect(function()
 					if Toggled and InputService.MouseIconEnabled then
 						InputService.MouseIconEnabled = false;
 					end;
