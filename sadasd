@@ -1,5 +1,5 @@
 -- Glow-Ware UI Library (Slate Graphite + Snowfall + Exact Wireframe + Quarter-Circle Resize + Hover-Guarded Toggles + Game Detector + Backdrop Dim)
--- Zero-lag toggle + exclusive custom Drawing cursor when open, normal cursor when closed + notched end-cap sliders + DualSlider
+-- Zero-lag toggle + exclusive custom Drawing cursor when open, normal cursor when closed + flat sliders + DualSlider
 local InputService = game:GetService('UserInputService');
 local TextService = game:GetService('TextService');
 local GuiService = game:GetService('GuiService');
@@ -486,7 +486,7 @@ function Library:GiveSignal(Signal)
 	table.insert(Library.Signals, Signal);
 end;
 
--- < Shared Notched Slider Builder (Matches Screenshot End-Cap Notch + Tab Bar) >
+-- < Flat Slider Builder (No End-Cap Notch / No Thumb Line / Clean Flat Fill) >
 local function RoundNumber(Value, Rounding)
 	if not Rounding or Rounding <= 0 then return math.floor(Value + 0.5); end;
 	local mult = 10 ^ Rounding;
@@ -552,110 +552,23 @@ local function CreateSliderControl(Parent, Info, OptionsTable, Idx)
 	local SliderStroke = Library:ApplyBorder(SliderInner, 'OutlineColor', 1, 0.35);
 	Library:AddToRegistry(SliderInner, { BackgroundColor3 = 'MainColor'; BorderColor3 = 'OutlineColor'; });
 
-	-- Fill container (clips the fill + notched end-cap tab)
-	local FillClip = Library:Create('Frame', {
-		BackgroundTransparency = 1;
-		ClipsDescendants = true;
+	local FillBar = Library:Create('Frame', {
+		BackgroundColor3 = Library.AccentColor;
+		BorderSizePixel = 0;
 		Position = UDim2.fromOffset(1, 1);
 		Size = UDim2.new(0, 0, 1, -2);
+		Visible = false;
 		ZIndex = 7;
 		Parent = SliderInner;
 	});
-
-	local FillBody = Library:Create('Frame', {
-		BackgroundColor3 = Library.AccentColor;
-		BorderSizePixel = 0;
-		Position = UDim2.fromOffset(0, 0);
-		Size = UDim2.new(1, -11, 1, 0);
-		ZIndex = 7;
-		Parent = FillClip;
-	});
-	Library:ApplyCorner(FillBody, 2);
-	Library:AddToRegistry(FillBody, { BackgroundColor3 = 'AccentColor'; });
-
-	local FillGrad = Library:Create('UIGradient', {
-		Color = ColorSequence.new({
-			ColorSequenceKeypoint.new(0, Color3.fromRGB(255, 255, 255));
-			ColorSequenceKeypoint.new(1, Color3.fromRGB(190, 206, 228));
-		});
-		Rotation = 90;
-		Parent = FillBody;
-	});
-
-	-- Right-edge notched tab matching the screenshot
-	local EndCapGroup = Library:Create('Frame', {
-		AnchorPoint = Vector2.new(1, 0);
-		BackgroundTransparency = 1;
-		Position = UDim2.new(1, 0, 0, 0);
-		Size = UDim2.new(0, 11, 1, 0);
-		ZIndex = 8;
-		Parent = FillClip;
-	});
-
-	local CapBar = Library:Create('Frame', {
-		AnchorPoint = Vector2.new(1, 0);
-		BackgroundColor3 = Library.AccentColor;
-		BorderSizePixel = 0;
-		Position = UDim2.new(1, 0, 0, 0);
-		Size = UDim2.new(0, 4, 1, 0);
-		ZIndex = 8;
-		Parent = EndCapGroup;
-	});
-	Library:ApplyCorner(CapBar, 2);
-	Library:AddToRegistry(CapBar, { BackgroundColor3 = 'AccentColor'; });
-
-	local CapBridge = Library:Create('Frame', {
-		BackgroundColor3 = Library.AccentColor;
-		BorderSizePixel = 0;
-		Position = UDim2.new(0, 0, 0, 3);
-		Size = UDim2.new(1, -2, 1, -6);
-		ZIndex = 8;
-		Parent = EndCapGroup;
-	});
-	Library:AddToRegistry(CapBridge, { BackgroundColor3 = 'AccentColor'; });
-
-	-- Dark V-notch cutouts on top & bottom right of the fill
-	local TopNotch = Library:Create('Frame', {
-		AnchorPoint = Vector2.new(1, 0);
-		BackgroundColor3 = Library.MainColor;
-		BorderSizePixel = 0;
-		Position = UDim2.new(1, 2, 0, -2);
-		Rotation = 45;
-		Size = UDim2.fromOffset(7, 7);
-		ZIndex = 9;
-		Parent = EndCapGroup;
-	});
-	Library:AddToRegistry(TopNotch, { BackgroundColor3 = 'MainColor'; });
-
-	local BottomNotch = Library:Create('Frame', {
-		AnchorPoint = Vector2.new(1, 1);
-		BackgroundColor3 = Library.MainColor;
-		BorderSizePixel = 0;
-		Position = UDim2.new(1, 2, 1, 2);
-		Rotation = 45;
-		Size = UDim2.fromOffset(7, 7);
-		ZIndex = 9;
-		Parent = EndCapGroup;
-	});
-	Library:AddToRegistry(BottomNotch, { BackgroundColor3 = 'MainColor'; });
-
-	-- Subtle vertical thumb line at the tip
-	local ThumbLine = Library:Create('Frame', {
-		AnchorPoint = Vector2.new(1, 0.5);
-		BackgroundColor3 = Color3.fromRGB(240, 246, 255);
-		BackgroundTransparency = 0.25;
-		BorderSizePixel = 0;
-		Position = UDim2.new(1, -1, 0.5, 0);
-		Size = UDim2.new(0, 2, 1, -4);
-		ZIndex = 10;
-		Parent = FillClip;
-	});
+	Library:ApplyCorner(FillBar, 2);
+	Library:AddToRegistry(FillBar, { BackgroundColor3 = 'AccentColor'; });
 
 	local DisplayLabel = Library:CreateLabel({
 		Size = UDim2.new(1, 0, 1, 0);
 		TextSize = 13;
 		Text = '';
-		ZIndex = 11;
+		ZIndex = 8;
 		Parent = SliderInner;
 	});
 
@@ -664,10 +577,7 @@ local function CreateSliderControl(Parent, Info, OptionsTable, Idx)
 
 	local function RefreshVisuals()
 		local BaseFill = Library.AccentColor;
-		local ActiveFill = (Hovering or Dragging) and Library:GetLighterColor(BaseFill, 1.16) or BaseFill;
-		FillBody.BackgroundColor3 = ActiveFill;
-		CapBar.BackgroundColor3 = ActiveFill;
-		CapBridge.BackgroundColor3 = ActiveFill;
+		FillBar.BackgroundColor3 = (Hovering or Dragging) and Library:GetLighterColor(BaseFill, 1.14) or BaseFill;
 
 		SliderStroke.Color = (Hovering or Dragging) and Library.AccentColor or Library.OutlineColor;
 		SliderStroke.Transparency = (Hovering or Dragging) and 0.1 or 0.35;
@@ -696,16 +606,11 @@ local function CreateSliderControl(Parent, Info, OptionsTable, Idx)
 		local FillW = math.floor(InnerW * Ratio + 0.5);
 
 		if FillW <= 0 then
-			FillClip.Size = UDim2.new(0, 0, 1, -2);
-			FillClip.Visible = false;
+			FillBar.Visible = false;
+			FillBar.Size = UDim2.new(0, 0, 1, -2);
 		else
-			FillClip.Visible = true;
-			local MinCapW = math.min(InnerW, 12);
-			FillClip.Size = UDim2.new(0, math.max(MinCapW, FillW), 1, -2);
-			local ShowCap = FillClip.AbsoluteSize.X >= 14;
-			EndCapGroup.Visible = ShowCap;
-			ThumbLine.Visible = ShowCap;
-			FillBody.Size = ShowCap and UDim2.new(1, -9, 1, 0) or UDim2.new(1, 0, 1, 0);
+			FillBar.Visible = true;
+			FillBar.Size = UDim2.new(0, math.min(InnerW, FillW), 1, -2);
 		end;
 	end;
 
