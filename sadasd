@@ -1,8 +1,7 @@
 -- Glow-Ware UI Library (Slate Graphite + Snowfall + Exact Wireframe + Resizing Module Grip + Top Active-Tab Indicator + Hover-Guarded Toggles + Game Detector + Backdrop Dim)
 -- Zero-lag toggle + ImageLabel arrow cursor (replaces system cursor while open) + flat sliders + DualSlider
--- Enhanced KeyPickers (Copy config context menu, auto-sizing pill, hover animations) + Toggle-matched hover animations on Dropdowns, Sliders & Inputs
--- Smooth UIScale + token-guarded open/close transitions + Integrated ThemeManager & SaveManager
-local HttpService = game:GetService('HttpService');
+-- Enhanced KeyPickers (Copy config context menu, auto-sizing pill, hover animations) + Toggle-matched hover animations on Dropdowns & Sliders
+-- Token-guarded, hitch-free Quad open/close animation with decoupled snowfall & cached GUI inset
 local InputService = game:GetService('UserInputService');
 local TextService = game:GetService('TextService');
 local GuiService = game:GetService('GuiService');
@@ -33,134 +32,19 @@ local Options = {};
 getgenv().Toggles = Toggles;
 getgenv().Options = Options;
 
-local DEFAULT_PALETTE = {
-	main = Color3.fromRGB(24, 24, 24),
-	accent = Color3.fromRGB(71, 119, 182),
-	background = Color3.fromRGB(20, 20, 20),
-	outline = Color3.fromRGB(31, 31, 31),
-	font = Color3.fromRGB(255, 255, 255),
-	risk = Color3.fromRGB(255, 0, 0),
-};
-
-local PALETTE_KEYS = { 'main', 'accent', 'background', 'outline', 'font', 'risk' };
-
-local function colorToHex(color)
-	local r = math.clamp(math.round(color.R * 255), 0, 255);
-	local g = math.clamp(math.round(color.G * 255), 0, 255);
-	local b = math.clamp(math.round(color.B * 255), 0, 255);
-	return string.format('%02x%02x%02x', r, g, b);
-end;
-
-local function hexToColor(hex)
-	if type(hex) ~= 'string' then return nil; end;
-	local clean = hex:gsub('^#', '');
-	if #clean ~= 6 then return nil; end;
-	local r = tonumber(clean:sub(1, 2), 16);
-	local g = tonumber(clean:sub(3, 4), 16);
-	local b = tonumber(clean:sub(5, 6), 16);
-	if not (r and g and b) then return nil; end;
-	return Color3.fromRGB(r, g, b);
-end;
-
-local function safeEncode(tbl)
-	local ok, encoded = pcall(function()
-		return HttpService:JSONEncode(tbl);
-	end);
-	return ok and encoded or nil;
-end;
-
-local function safeDecode(raw)
-	local ok, decoded = pcall(function()
-		return HttpService:JSONDecode(raw);
-	end);
-	return ok and decoded or nil;
-end;
-
-local function ensureFolder(path)
-	if type(isfolder) == 'function' and type(makefolder) == 'function' then
-		local ok, exists = pcall(isfolder, path);
-		if ok and not exists then
-			pcall(makefolder, path);
-		end;
-	end;
-end;
-
-local function readFileSafe(files, path)
-	if files and type(files.read) == 'function' then
-		local ok, data = pcall(files.read, path);
-		return ok and data or nil;
-	end;
-	if type(isfile) == 'function' and type(readfile) == 'function' then
-		local ok, exists = pcall(isfile, path);
-		if ok and exists then
-			local rOk, data = pcall(readfile, path);
-			return rOk and data or nil;
-		end;
-	end;
-	return nil;
-end;
-
-local function writeFileSafe(files, path, content)
-	if files and type(files.write) == 'function' then
-		return pcall(files.write, path, content);
-	end;
-	if type(writefile) == 'function' then
-		return pcall(writefile, path, content);
-	end;
-	return false;
-end;
-
-local function deleteFileSafe(files, path)
-	if files and type(files.delete) == 'function' then
-		return pcall(files.delete, path);
-	end;
-	if type(delfile) == 'function' and type(isfile) == 'function' then
-		local ok, exists = pcall(isfile, path);
-		if ok and exists then
-			return pcall(delfile, path);
-		end;
-	end;
-	return false;
-end;
-
-local function listFilesSafe(files, folder)
-	if files and type(files.list) == 'function' then
-		local ok, list = pcall(files.list, folder);
-		if ok and type(list) == 'table' then return list; end;
-	end;
-	if type(listfiles) == 'function' and type(isfolder) == 'function' then
-		local ok, exists = pcall(isfolder, folder);
-		if ok and exists then
-			local lOk, list = pcall(listfiles, folder);
-			if lOk and type(list) == 'table' then return list; end;
-		end;
-	end;
-	return {};
-end;
-
-local function ensureDirs(folder, gameId)
-	ensureFolder(folder);
-	ensureFolder(folder .. '/themes');
-	ensureFolder(folder .. '/games');
-	ensureFolder(folder .. '/games/' .. gameId);
-	ensureFolder(folder .. '/games/' .. gameId .. '/configs');
-end;
-
 local Library = {
 	Registry = {};
 	RegistryMap = {};
 	HudRegistry = {};
-	Options = Options;
-	Toggles = Toggles;
 
-	FontColor = DEFAULT_PALETTE.font;
+	FontColor = Color3.fromRGB(238, 240, 244);
 	MutedTextColor = Color3.fromRGB(148, 155, 165);
-	MainColor = DEFAULT_PALETTE.main;
-	BackgroundColor = DEFAULT_PALETTE.background;
+	MainColor = Color3.fromRGB(25, 27, 30);
+	BackgroundColor = Color3.fromRGB(17, 18, 20);
 	ElevatedColor = Color3.fromRGB(34, 37, 42);
-	AccentColor = DEFAULT_PALETTE.accent;
-	OutlineColor = DEFAULT_PALETTE.outline;
-	RiskColor = DEFAULT_PALETTE.risk;
+	AccentColor = Color3.fromRGB(71, 119, 182);
+	OutlineColor = Color3.fromRGB(58, 62, 69);
+	RiskColor = Color3.fromRGB(224, 96, 96);
 
 	Black = Color3.new(0, 0, 0);
 	Font = Enum.Font.Code;
@@ -171,13 +55,13 @@ local Library = {
 	ResizeCallbacks = {};
 	SnowParticles = {};
 	SnowEnabled = true;
+	SnowPausedForAnim = false;
 	BackdropEnabled = true;
 	BackdropTransparency = 0.42;
 	WireframeDrag = true;
 	MenuOpen = false;
-	SnowDensity = 55;
+	SnowDensity = 32;
 	NotifyOnError = true;
-	AutoSaveOnChange = false;
 	GameName = nil;
 
 	Signals = {};
@@ -210,6 +94,11 @@ local function GetGuiInsetOffset()
 	end;
 	return Vector2.new(topLeftInset.X, topLeftInset.Y);
 end;
+
+local CachedInset = GetGuiInsetOffset();
+table.insert(Library.Signals, GuiService:GetPropertyChangedSignal('TopLeftInset'):Connect(function()
+	CachedInset = GetGuiInsetOffset();
+end));
 
 local function IsPointerPressed(Input)
 	return Input.UserInputType == Enum.UserInputType.MouseButton1
@@ -267,12 +156,8 @@ function Library:SafeCallback(f, ...)
 end;
 
 function Library:AttemptSave()
-	if not Library.AutoSaveOnChange then return; end;
-	if Library.SaveManager and type(Library.SaveManager.Save) == 'function' then
-		local activeName = (Options.SaveManager_Name and Options.SaveManager_Name.Value ~= '' and Options.SaveManager_Name.Value)
-			or (type(Library.SaveManager.GetAutoload) == 'function' and Library.SaveManager:GetAutoload())
-			or 'default';
-		pcall(Library.SaveManager.Save, Library.SaveManager, activeName);
+	if Library.SaveManager then
+		Library.SaveManager:Save();
 	end;
 end;
 
@@ -855,48 +740,51 @@ local BackdropDim = Library:Create('Frame', {
 	Parent = ScreenGui;
 });
 
--- < Background Snowfall System (Only visible when UI is open) >
+-- < Background Snowfall System (Only visible when UI is open & not mid-tween) >
 local SnowLayer = Library:Create('Frame', {
 	Name = 'SnowBackground';
 	BackgroundTransparency = 1;
 	Size = UDim2.fromScale(1, 1);
 	Position = UDim2.fromScale(0, 0);
 	ZIndex = 0;
-	ClipsDescendants = true;
+	ClipsDescendants = false;
 	Visible = false;
 	Parent = ScreenGui;
 });
 
 local BackdropTween = nil;
-local BackdropHideToken = 0;
+local BackdropToken = 0;
 
 local function RefreshBackdropVisibility(FadeTime)
 	local ShouldShow = Library.BackdropEnabled and Library.MenuOpen;
-	BackdropHideToken = BackdropHideToken + 1;
-	local Token = BackdropHideToken;
+	BackdropToken += 1;
+	local Token = BackdropToken;
 
 	if BackdropTween then
 		BackdropTween:Cancel();
 		BackdropTween = nil;
 	end;
 
-	local TargetTransparency = ShouldShow and math.clamp(tonumber(Library.BackdropTransparency) or 0.42, 0, 0.95) or 1;
+	local TargetTransparency = ShouldShow
+		and math.clamp(tonumber(Library.BackdropTransparency) or 0.42, 0, 0.95)
+		or 1;
+
 	if ShouldShow then
 		BackdropDim.Visible = true;
 	end;
 
 	if FadeTime and FadeTime > 0 then
-		BackdropTween = TweenService:Create(BackdropDim, TweenInfo.new(FadeTime, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
-			BackgroundTransparency = TargetTransparency;
-		});
+		BackdropTween = TweenService:Create(
+			BackdropDim,
+			TweenInfo.new(FadeTime, Enum.EasingStyle.Quad, Enum.EasingDirection.Out),
+			{ BackgroundTransparency = TargetTransparency }
+		);
 		BackdropTween:Play();
-		if not ShouldShow then
-			task.delay(FadeTime, function()
-				if BackdropHideToken == Token and not (Library.BackdropEnabled and Library.MenuOpen) then
-					BackdropDim.Visible = false;
-				end;
-			end);
-		end;
+		BackdropTween.Completed:Once(function(state)
+			if state == Enum.PlaybackState.Completed and BackdropToken == Token and not ShouldShow then
+				BackdropDim.Visible = false;
+			end;
+		end);
 	else
 		BackdropDim.BackgroundTransparency = TargetTransparency;
 		BackdropDim.Visible = ShouldShow;
@@ -904,18 +792,18 @@ local function RefreshBackdropVisibility(FadeTime)
 end;
 
 local function RefreshSnowVisibility()
-	SnowLayer.Visible = Library.SnowEnabled and Library.MenuOpen;
+	SnowLayer.Visible = Library.SnowEnabled and Library.MenuOpen and (not Library.SnowPausedForAnim);
 	RefreshBackdropVisibility();
 end;
 
 function Library:SetBackdropEnabled(Enabled)
 	Library.BackdropEnabled = not not Enabled;
-	RefreshBackdropVisibility(0.12);
+	RefreshBackdropVisibility(0.14);
 end;
 
 function Library:SetBackdropTransparency(Value)
 	Library.BackdropTransparency = math.clamp(tonumber(Value) or 0.42, 0, 0.95);
-	RefreshBackdropVisibility(0.12);
+	RefreshBackdropVisibility(0.14);
 end;
 
 local function CreateSnowflake(RandomY)
@@ -965,31 +853,42 @@ function Library:SetSnowEnabled(Enabled)
 	RefreshSnowVisibility();
 end;
 
+function Library:SetSnowPausedForAnim(Paused)
+	Library.SnowPausedForAnim = not not Paused;
+	SnowLayer.Visible = Library.SnowEnabled and Library.MenuOpen and (not Library.SnowPausedForAnim);
+end;
+
 function Library:SetMenuOpenState(IsOpen, FadeTime)
 	Library.MenuOpen = not not IsOpen;
-	SnowLayer.Visible = Library.SnowEnabled and Library.MenuOpen;
+	SnowLayer.Visible = Library.SnowEnabled and Library.MenuOpen and (not Library.SnowPausedForAnim);
 	RefreshBackdropVisibility(FadeTime);
 end;
 
 function Library:SetSnowIntensity(Density)
-	Library.SnowDensity = math.clamp(tonumber(Density) or 55, 0, 160);
+	Library.SnowDensity = math.clamp(tonumber(Density) or 32, 0, 160);
 	RebuildSnowflakes(Library.SnowDensity);
 end;
 
 RebuildSnowflakes(Library.SnowDensity);
 
 local SnowElapsed = 0;
-table.insert(Library.Signals, RenderStepped:Connect(function(Delta)
+local SnowAccum = 0;
+table.insert(Library.Signals, RunService.Heartbeat:Connect(function(Delta)
 	if not SnowLayer.Visible or #Library.SnowParticles == 0 then return; end;
 
-	SnowElapsed = SnowElapsed + Delta;
+	SnowAccum = SnowAccum + Delta;
+	if SnowAccum < (1 / 60) then return; end;
+	local Step = SnowAccum;
+	SnowAccum = 0;
+
+	SnowElapsed = SnowElapsed + Step;
 	local Cam = workspace.CurrentCamera;
 	local ViewX = Cam and Cam.ViewportSize.X or 1920;
 	local ViewY = Cam and Cam.ViewportSize.Y or 1080;
 
 	for i = 1, #Library.SnowParticles do
 		local Flake = Library.SnowParticles[i];
-		Flake.Y = Flake.Y + (Flake.SpeedY * Delta);
+		Flake.Y = Flake.Y + (Flake.SpeedY * Step);
 		local Sway = math.sin(SnowElapsed * Flake.DriftFreq + Flake.Phase) * Flake.DriftAmp;
 		local CurrentX = Flake.X + Sway;
 
@@ -1005,6 +904,7 @@ end));
 
 function Library:Unload()
 	Library.MenuOpen = false;
+	Library.SnowPausedForAnim = false;
 	RefreshSnowVisibility();
 	if Library._CleanupCursor then
 		pcall(Library._CleanupCursor);
@@ -1092,10 +992,9 @@ do
 		Library.ColorPickerFrames[PickerFrameOuter] = true;
 
 		DisplayFrame:GetPropertyChangedSignal('AbsolutePosition'):Connect(function()
-			local Inset = GetGuiInsetOffset();
 			PickerFrameOuter.Position = UDim2.fromOffset(
-				DisplayFrame.AbsolutePosition.X - Inset.X,
-				DisplayFrame.AbsolutePosition.Y - Inset.Y + 18
+				DisplayFrame.AbsolutePosition.X - CachedInset.X,
+				DisplayFrame.AbsolutePosition.Y - CachedInset.Y + 18
 			);
 		end);
 
@@ -1330,10 +1229,9 @@ do
 			});
 
 			local function updateMenuPosition()
-				local Inset = GetGuiInsetOffset();
 				ContextMenu.Container.Position = UDim2.fromOffset(
-					(DisplayFrame.AbsolutePosition.X + DisplayFrame.AbsoluteSize.X) + 4 - Inset.X,
-					DisplayFrame.AbsolutePosition.Y + 1 - Inset.Y
+					(DisplayFrame.AbsolutePosition.X + DisplayFrame.AbsoluteSize.X) + 4 - CachedInset.X,
+					DisplayFrame.AbsolutePosition.Y + 1 - CachedInset.Y
 				);
 			end;
 
@@ -1778,10 +1676,9 @@ do
 			});
 
 			local function updateMenuPosition()
-				local Inset = GetGuiInsetOffset();
 				ContextMenu.Container.Position = UDim2.fromOffset(
-					PickOuter.AbsolutePosition.X - Inset.X,
-					PickOuter.AbsolutePosition.Y + PickOuter.AbsoluteSize.Y + 4 - Inset.Y
+					PickOuter.AbsolutePosition.X - CachedInset.X,
+					PickOuter.AbsolutePosition.Y + PickOuter.AbsoluteSize.Y + 4 - CachedInset.Y
 				);
 			end;
 
@@ -2366,7 +2263,7 @@ do
 		local Groupbox = self;
 		local Container = Groupbox.Container;
 
-		local InputTitle = Library:CreateLabel({
+		Library:CreateLabel({
 			Size = UDim2.new(1, 0, 0, 15);
 			TextSize = 14;
 			Text = Info.Text;
@@ -2397,8 +2294,9 @@ do
 		});
 
 		Library:ApplyCorner(TextBoxInner, 3);
-		local TextBoxStroke = Library:ApplyBorder(TextBoxInner, 'OutlineColor', 1, 0.35);
+		Library:ApplyBorder(TextBoxInner, 'OutlineColor', 1, 0.35);
 		Library:AddToRegistry(TextBoxInner, { BackgroundColor3 = 'MainColor'; BorderColor3 = 'OutlineColor'; });
+		Library:OnHighlight(TextBoxOuter, TextBoxOuter, { BorderColor3 = 'AccentColor' }, { BorderColor3 = 'Black' });
 
 		if type(Info.Tooltip) == 'string' then Library:AddToolTip(Info.Tooltip, TextBoxOuter); end;
 
@@ -2429,57 +2327,6 @@ do
 
 		Library:ApplyTextStroke(Box);
 
-		local HoveringInput = false;
-		local FocusedInput = false;
-
-		local function RefreshInputVisuals()
-			local Active = FocusedInput or HoveringInput;
-			local TargetBg = FocusedInput
-				and Library:GetLighterColor(Library.ElevatedColor, 1.12)
-				or (HoveringInput and Library:GetLighterColor(Library.MainColor, 1.16) or Library.MainColor);
-			local TargetBorder = FocusedInput and Library.AccentColor or (HoveringInput and Library:GetLighterColor(Library.AccentColor, 0.85) or Library.OutlineColor);
-
-			TweenService:Create(TextBoxInner, TweenInfo.new(0.14, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
-				BackgroundColor3 = TargetBg;
-				BorderColor3 = TargetBorder;
-			}):Play();
-
-			TweenService:Create(TextBoxStroke, TweenInfo.new(0.14, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
-				Color = TargetBorder;
-				Thickness = FocusedInput and 1.25 or 1;
-				Transparency = Active and 0.05 or 0.35;
-			}):Play();
-
-			TweenService:Create(TextBoxOuter, TweenInfo.new(0.14, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
-				BorderColor3 = Active and Library.AccentColor or Library.Black;
-			}):Play();
-
-			TweenService:Create(InputTitle, TweenInfo.new(0.14, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
-				Position = UDim2.fromOffset(Active and 2 or 0, 0);
-				TextColor3 = Active and Library:GetLighterColor(Library.FontColor, 1.05) or Library.FontColor;
-			}):Play();
-
-			TweenService:Create(BoxHolder, TweenInfo.new(0.14, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
-				Position = UDim2.new(0, FocusedInput and 8 or 6, 0, 0);
-			}):Play();
-		end;
-
-		TextBoxOuter.MouseEnter:Connect(function()
-			if Library:MouseIsOverOpenedFrame() then return; end;
-			HoveringInput = true;
-			RefreshInputVisuals();
-		end);
-
-		TextBoxOuter.MouseLeave:Connect(function()
-			HoveringInput = false;
-			RefreshInputVisuals();
-		end);
-
-		Box.Focused:Connect(function()
-			FocusedInput = true;
-			RefreshInputVisuals();
-		end);
-
 		function Textbox:SetValue(Text)
 			if Info.MaxLength and #Text > Info.MaxLength then Text = Text:sub(1, Info.MaxLength); end;
 			if Textbox.Numeric and (not tonumber(Text)) and Text:len() > 0 then Text = Textbox.Value; end;
@@ -2491,17 +2338,11 @@ do
 
 		if Textbox.Finished then
 			Box.FocusLost:Connect(function(enter)
-				FocusedInput = false;
-				RefreshInputVisuals();
 				if not enter then return; end;
 				Textbox:SetValue(Box.Text);
 				Library:AttemptSave();
 			end);
 		else
-			Box.FocusLost:Connect(function()
-				FocusedInput = false;
-				RefreshInputVisuals();
-			end);
 			Box:GetPropertyChangedSignal('Text'):Connect(function()
 				Textbox:SetValue(Box.Text);
 				Library:AttemptSave();
@@ -2539,7 +2380,6 @@ do
 
 		function Textbox:OnChanged(Func) Textbox.Changed = Func; Func(Textbox.Value); end;
 
-		RefreshInputVisuals();
 		Groupbox:AddBlank(5);
 		Groupbox:Resize();
 		Options[Idx] = Textbox;
@@ -2929,10 +2769,9 @@ do
 		Library:ApplyCorner(ListOuter, 3);
 
 		local function RecalculateListPosition()
-			local Inset = GetGuiInsetOffset();
 			ListOuter.Position = UDim2.fromOffset(
-				DropdownOuter.AbsolutePosition.X - Inset.X,
-				DropdownOuter.AbsolutePosition.Y + DropdownOuter.Size.Y.Offset + 2 - Inset.Y
+				DropdownOuter.AbsolutePosition.X - CachedInset.X,
+				DropdownOuter.AbsolutePosition.Y + DropdownOuter.Size.Y.Offset + 2 - CachedInset.Y
 			);
 		end;
 
@@ -3506,492 +3345,6 @@ local function GetCurrentGameName()
 	return 'PLACE ' .. tostring(game.PlaceId);
 end;
 
--- ============================================================================
--- Integrated ThemeManager & SaveManager
--- ============================================================================
-local ThemeManager = {};
-ThemeManager.__index = ThemeManager;
-
-function ThemeManager.new(opts)
-	opts = opts or {};
-	local self = setmetatable({}, ThemeManager);
-
-	self.Library = opts.Library or Library;
-	self.Options = opts.Options or (self.Library and self.Library.Options) or Options;
-	self.Files = opts.Files;
-	self.Paths = opts.Paths;
-	self.Palette = opts.Palette;
-	self.Theme = opts.Theme;
-	self.Folder = opts.Folder or 'AntiBrain';
-
-	self.BuiltInThemes = opts.BuiltInThemes or {
-		Default = {
-			main = '181818',
-			accent = '4777b6',
-			background = '141414',
-			outline = '1f1f1f',
-			font = 'ffffff',
-			risk = 'ff0000',
-		},
-		GlowDark = {
-			main = '181818',
-			accent = '4777b6',
-			background = '141414',
-			outline = '1f1f1f',
-			font = 'ffffff',
-			risk = 'ff4d4d',
-		},
-		Midnight = {
-			main = '11151c',
-			accent = '3b82f6',
-			background = '0b0e14',
-			outline = '1e293b',
-			font = 'e2e8f0',
-			risk = 'ef4444',
-		},
-	};
-
-	ensureFolder(self.Folder);
-	ensureFolder(self.Folder .. '/themes');
-
-	return self;
-end;
-
-function ThemeManager:GetThemePath(name)
-	if self.Paths and type(self.Paths.theme) == 'function' then
-		return self.Paths.theme(name);
-	end;
-	return string.format('%s/themes/%s.json', self.Folder, name);
-end;
-
-function ThemeManager:GetCurrentPaletteHex()
-	local out = {};
-	local lib = self.Library or Library;
-	local keyToLib = {
-		main = 'MainColor',
-		accent = 'AccentColor',
-		background = 'BackgroundColor',
-		outline = 'OutlineColor',
-		font = 'FontColor',
-		risk = 'RiskColor',
-	};
-
-	for _, key in ipairs(PALETTE_KEYS) do
-		local picker = self.Options['Theme_' .. key];
-		local val = picker and picker.Value;
-		if typeof(val) == 'Color3' then
-			out[key] = colorToHex(val);
-		elseif self.Palette and typeof(self.Palette[key]) == 'Color3' then
-			out[key] = colorToHex(self.Palette[key]);
-		elseif lib and typeof(lib[keyToLib[key]]) == 'Color3' then
-			out[key] = colorToHex(lib[keyToLib[key]]);
-		else
-			out[key] = colorToHex(DEFAULT_PALETTE[key]);
-		end;
-	end;
-	return out;
-end;
-
-function ThemeManager:ApplyPaletteHex(data)
-	if type(data) ~= 'table' then return; end;
-	local lib = self.Library or Library;
-	local keyToLib = {
-		main = 'MainColor',
-		accent = 'AccentColor',
-		background = 'BackgroundColor',
-		outline = 'OutlineColor',
-		font = 'FontColor',
-		risk = 'RiskColor',
-	};
-
-	for _, key in ipairs(PALETTE_KEYS) do
-		local hex = data[key];
-		local color = type(hex) == 'string' and hexToColor(hex) or nil;
-		if color then
-			if lib then
-				lib[keyToLib[key]] = color;
-			end;
-			if self.Theme and type(self.Theme.set) == 'function' then
-				pcall(self.Theme.set, self.Theme, key, color);
-			end;
-			if self.Palette and type(self.Palette.set) == 'function' then
-				pcall(self.Palette.set, self.Palette, key, color);
-			elseif self.Palette then
-				self.Palette[key] = color;
-			end;
-
-			local picker = self.Options['Theme_' .. key];
-			if picker then
-				if type(picker.SetValueRGB) == 'function' then
-					pcall(picker.SetValueRGB, picker, color);
-				elseif type(picker.SetValue) == 'function' then
-					pcall(picker.SetValue, picker, { color });
-				end;
-			end;
-		end;
-	end;
-
-	if lib and type(lib.UpdateColorsUsingRegistry) == 'function' then
-		pcall(lib.UpdateColorsUsingRegistry, lib);
-	end;
-end;
-
-function ThemeManager:Save(name)
-	if type(name) ~= 'string' or name == '' then return false; end;
-	local encoded = safeEncode(self:GetCurrentPaletteHex());
-	if not encoded then return false; end;
-	return writeFileSafe(self.Files, self:GetThemePath(name), encoded);
-end;
-
-function ThemeManager:Load(name)
-	if type(name) ~= 'string' or name == '' then return false; end;
-	if self.BuiltInThemes[name] then
-		self:ApplyPaletteHex(self.BuiltInThemes[name]);
-		return true;
-	end;
-	local raw = readFileSafe(self.Files, self:GetThemePath(name));
-	if not raw then return false; end;
-	local decoded = safeDecode(raw);
-	if type(decoded) ~= 'table' then return false; end;
-	self:ApplyPaletteHex(decoded);
-	return true;
-end;
-
-function ThemeManager:Delete(name)
-	if type(name) ~= 'string' or name == '' or self.BuiltInThemes[name] then return false; end;
-	return deleteFileSafe(self.Files, self:GetThemePath(name));
-end;
-
-function ThemeManager:List()
-	local names = {};
-	for k in pairs(self.BuiltInThemes) do
-		table.insert(names, k);
-	end;
-	for _, fullPath in ipairs(listFilesSafe(self.Files, self.Folder .. '/themes')) do
-		local base = fullPath:match('([^/\\]+)%.json$');
-		if base and not self.BuiltInThemes[base] then
-			table.insert(names, base);
-		end;
-	end;
-	table.sort(names);
-	return names;
-end;
-
-function ThemeManager:ApplyToLibraryTab(tab)
-	if not tab then return; end;
-
-	local group = tab.AddLeftGroupbox and tab:AddLeftGroupbox('Themes')
-		or (tab.AddSection and tab:AddSection('Themes'));
-	if not group then return; end;
-
-	local themeNames = self:List();
-	local selectedTheme = themeNames[1] or 'Default';
-
-	if group.AddDropdown then
-		group:AddDropdown('ThemeManager_List', {
-			Values = themeNames;
-			Default = selectedTheme;
-			Multi = false;
-			Text = 'Theme';
-			Callback = function(v)
-				selectedTheme = v;
-				self:Load(v);
-			end;
-		});
-	end;
-
-	if group.AddInput then
-		group:AddInput('ThemeManager_Name', {
-			Default = '';
-			Numeric = false;
-			Finished = false;
-			Text = 'Custom Theme Name';
-			Placeholder = 'Enter name';
-		});
-	end;
-
-	if group.AddButton then
-		group:AddButton({
-			Text = 'Save Theme';
-			Func = function()
-				local inputOpt = self.Options.ThemeManager_Name;
-				local name = (inputOpt and inputOpt.Value ~= '' and inputOpt.Value) or selectedTheme;
-				self:Save(name);
-				local dd = self.Options.ThemeManager_List;
-				if dd and type(dd.SetValues) == 'function' then
-					dd:SetValues(self:List());
-				end;
-			end;
-		});
-
-		group:AddButton({
-			Text = 'Refresh Themes';
-			Func = function()
-				local dd = self.Options.ThemeManager_List;
-				if dd and type(dd.SetValues) == 'function' then
-					dd:SetValues(self:List());
-				end;
-			end;
-		});
-	end;
-end;
-
-local SaveManager = {};
-SaveManager.__index = SaveManager;
-
-function SaveManager.new(opts)
-	opts = opts or {};
-	local self = setmetatable({}, SaveManager);
-
-	self.Library = opts.Library or Library;
-	self.Options = opts.Options or (self.Library and self.Library.Options) or Options;
-	self.Files = opts.Files;
-	self.Paths = opts.Paths;
-	self.Folder = opts.Folder or 'AntiBrain';
-	self.GameId = tostring(opts.GameId or game.PlaceId);
-	self.IgnoreFlags = opts.IgnoreFlags or {
-		SaveManager_Name = true;
-		SaveManager_List = true;
-		ThemeManager_Name = true;
-		ThemeManager_List = true;
-	};
-
-	ensureDirs(self.Folder, self.GameId);
-
-	return self;
-end;
-
-function SaveManager:GetConfigPath(name)
-	if self.Paths and type(self.Paths.config) == 'function' then
-		return self.Paths.config(self.GameId, name);
-	end;
-	return string.format('%s/games/%s/configs/%s.json', self.Folder, self.GameId, name);
-end;
-
-function SaveManager:GetAutoloadPath()
-	if self.Paths and type(self.Paths.autoload) == 'function' then
-		return self.Paths.autoload(self.GameId);
-	end;
-	return string.format('%s/games/%s/autoload.txt', self.Folder, self.GameId);
-end;
-
-function SaveManager:Save(name)
-	if type(name) ~= 'string' or name == '' then return false; end;
-
-	local snapshot = {};
-	for flag, opt in pairs(self.Options) do
-		if not self.IgnoreFlags[flag] and type(opt) == 'table' and opt.Value ~= nil then
-			local val = opt.Value;
-			if typeof(val) == 'Color3' then
-				snapshot[flag] = { __type = 'Color3', hex = colorToHex(val) };
-			elseif typeof(val) == 'EnumItem' then
-				snapshot[flag] = { __type = 'EnumItem', enum = tostring(val.EnumType), name = val.Name };
-			elseif type(val) ~= 'function' and type(val) ~= 'userdata' then
-				snapshot[flag] = val;
-			end;
-		end;
-	end;
-
-	local encoded = safeEncode(snapshot);
-	if not encoded then return false; end;
-	return writeFileSafe(self.Files, self:GetConfigPath(name), encoded);
-end;
-
-function SaveManager:Load(name)
-	if type(name) ~= 'string' or name == '' then return false; end;
-	local raw = readFileSafe(self.Files, self:GetConfigPath(name));
-	if not raw then return false; end;
-	local decoded = safeDecode(raw);
-	if type(decoded) ~= 'table' then return false; end;
-
-	for flag, val in pairs(decoded) do
-		if not self.IgnoreFlags[flag] then
-			local opt = self.Options[flag];
-			if opt then
-				if type(val) == 'table' and val.__type == 'Color3' then
-					local color = hexToColor(val.hex);
-					if color then
-						if type(opt.SetValueRGB) == 'function' then
-							pcall(opt.SetValueRGB, opt, color);
-						elseif type(opt.SetValue) == 'function' then
-							pcall(opt.SetValue, opt, color);
-						end;
-					end;
-				elseif type(opt.SetValue) == 'function' then
-					pcall(opt.SetValue, opt, val);
-				end;
-			end;
-		end;
-	end;
-
-	return true;
-end;
-
-function SaveManager:Delete(name)
-	if type(name) ~= 'string' or name == '' then return false; end;
-	return deleteFileSafe(self.Files, self:GetConfigPath(name));
-end;
-
-function SaveManager:List()
-	local names = {};
-	local folder = string.format('%s/games/%s/configs', self.Folder, self.GameId);
-	for _, fullPath in ipairs(listFilesSafe(self.Files, folder)) do
-		local base = fullPath:match('([^/\\]+)%.json$');
-		if base then
-			table.insert(names, base);
-		end;
-	end;
-	table.sort(names);
-	return names;
-end;
-
-function SaveManager:SetAutoload(name)
-	if type(name) ~= 'string' or name == '' then return false; end;
-	return writeFileSafe(self.Files, self:GetAutoloadPath(), name);
-end;
-
-function SaveManager:ClearAutoload()
-	return deleteFileSafe(self.Files, self:GetAutoloadPath());
-end;
-
-function SaveManager:GetAutoload()
-	local name = readFileSafe(self.Files, self:GetAutoloadPath());
-	if type(name) == 'string' and name ~= '' then
-		return name:gsub('%s+', '');
-	end;
-	return nil;
-end;
-
-function SaveManager:LoadAutoload()
-	local name = self:GetAutoload();
-	if name and name ~= '' then
-		return self:Load(name);
-	end;
-	return false;
-end;
-
-function SaveManager:ApplyToLibraryTab(tab)
-	if not tab then return; end;
-
-	local group = tab.AddRightGroupbox and tab:AddRightGroupbox('Configuration')
-		or (tab.AddSection and tab:AddSection('Configuration'));
-	if not group then return; end;
-
-	local configs = self:List();
-	local selected = configs[1] or 'default';
-
-	if group.AddInput then
-		group:AddInput('SaveManager_Name', {
-			Default = selected;
-			Numeric = false;
-			Finished = false;
-			Text = 'Config Name';
-			Placeholder = 'Enter config name';
-		});
-	end;
-
-	if group.AddDropdown then
-		group:AddDropdown('SaveManager_List', {
-			Values = configs;
-			Default = selected;
-			Multi = false;
-			Text = 'Config List';
-			Callback = function(v)
-				selected = v;
-			end;
-		});
-	end;
-
-	local function refreshList()
-		local dd = self.Options.SaveManager_List;
-		local updated = self:List();
-		if dd and type(dd.SetValues) == 'function' then
-			dd:SetValues(updated);
-		end;
-	end;
-
-	if group.AddButton then
-		group:AddButton({
-			Text = 'Save Config';
-			Func = function()
-				local inputOpt = self.Options.SaveManager_Name;
-				local name = (inputOpt and inputOpt.Value ~= '' and inputOpt.Value) or selected;
-				if self:Save(name) then
-					refreshList();
-				end;
-			end;
-		});
-
-		group:AddButton({
-			Text = 'Load Config';
-			Func = function()
-				local dd = self.Options.SaveManager_List;
-				local name = (dd and dd.Value) or selected;
-				self:Load(name);
-			end;
-		});
-
-		group:AddButton({
-			Text = 'Delete Config';
-			Func = function()
-				local dd = self.Options.SaveManager_List;
-				local name = (dd and dd.Value) or selected;
-				if self:Delete(name) then
-					refreshList();
-				end;
-			end;
-		});
-
-		group:AddButton({
-			Text = 'Set Autoload';
-			Func = function()
-				local dd = self.Options.SaveManager_List;
-				local name = (dd and dd.Value) or selected;
-				self:SetAutoload(name);
-			end;
-		});
-	end;
-end;
-
-function Library.CreateManagers(deps)
-	deps = deps or {};
-	local lib = deps.Library or Library;
-	local optsTable = deps.Options or lib.Options or Options;
-	local theme = ThemeManager.new({
-		Library = lib;
-		Options = optsTable;
-		Files = deps.Files;
-		Paths = deps.Paths;
-		Palette = deps.Palette;
-		Theme = deps.Theme;
-		Folder = deps.Folder;
-		BuiltInThemes = deps.BuiltInThemes;
-	});
-	local save = SaveManager.new({
-		Library = lib;
-		Options = optsTable;
-		Files = deps.Files;
-		Paths = deps.Paths;
-		Folder = deps.Folder;
-		GameId = deps.GameId;
-		IgnoreFlags = deps.IgnoreFlags;
-	});
-	lib.ThemeManager = theme;
-	lib.SaveManager = save;
-	return theme, save;
-end;
-
-Library.ThemeManager = ThemeManager;
-Library.SaveManager = SaveManager;
-
--- Initialize default managers right away so Library:AttemptSave() and tab attachment work out of the box
-Library.CreateManagers({
-	Library = Library;
-	Options = Options;
-	Folder = 'AntiBrain';
-	GameId = game.PlaceId;
-});
-
 function Library:CreateWindow(...)
 	local Arguments = { ... };
 	local Config = { AnchorPoint = Vector2.zero };
@@ -4036,7 +3389,7 @@ function Library:CreateWindow(...)
 	});
 
 	local WindowScale = Library:Create('UIScale', {
-		Scale = 0.965;
+		Scale = 0.96;
 		Parent = Outer;
 	});
 
@@ -4262,11 +3615,10 @@ function Library:CreateWindow(...)
 				return;
 			end;
 
-			local Inset = GetGuiInsetOffset();
 			local StartPos = Outer.AbsolutePosition;
 			local StartSize = Outer.AbsoluteSize;
 			local BottomRight = StartPos + StartSize;
-			local PointerStart = Vector2.new(Input.Position.X, Input.Position.Y) - Inset;
+			local PointerStart = Vector2.new(Input.Position.X, Input.Position.Y) - CachedInset;
 			local Offset = PointerStart - BottomRight;
 
 			local Outline = CreateResizeOutline();
@@ -4302,7 +3654,7 @@ function Library:CreateWindow(...)
 				if Change.UserInputType == Enum.UserInputType.MouseMovement
 					or Change.UserInputType == Enum.UserInputType.Touch
 				then
-					local Point = Vector2.new(Change.Position.X, Change.Position.Y) - Inset;
+					local Point = Vector2.new(Change.Position.X, Change.Position.Y) - CachedInset;
 					local RawSize = Point - Offset - StartPos;
 
 					local Width = math.clamp(RawSize.X, MinSize.X, MaxSize.X);
@@ -4326,33 +3678,6 @@ function Library:CreateWindow(...)
 	end;
 
 	function Window:SetWindowTitle(Title) WindowLabel.Text = Title; end;
-
-	function Window:AttachManagers(tab, opts)
-		opts = opts or {};
-		if opts.Folder or opts.GameId or opts.Files or opts.Paths or opts.IgnoreFlags then
-			Library.CreateManagers({
-				Library = Library;
-				Options = Options;
-				Folder = opts.Folder or 'AntiBrain';
-				GameId = opts.GameId or game.PlaceId;
-				Files = opts.Files;
-				Paths = opts.Paths;
-				Palette = opts.Palette;
-				Theme = opts.Theme;
-				BuiltInThemes = opts.BuiltInThemes;
-				IgnoreFlags = opts.IgnoreFlags;
-			});
-		end;
-		if Library.ThemeManager then
-			Library.ThemeManager:ApplyToLibraryTab(tab);
-		end;
-		if Library.SaveManager then
-			Library.SaveManager:ApplyToLibraryTab(tab);
-			if opts.Autoload ~= false then
-				pcall(Library.SaveManager.LoadAutoload, Library.SaveManager);
-			end;
-		end;
-	end;
 
 	function Window:AddTab(Name)
 		local Tab = { Groupboxes = {}; Tabboxes = {}; };
@@ -4775,31 +4100,31 @@ function Library:CreateWindow(...)
 	Library:AddToRegistry(CursorArrow, { ImageColor3 = 'AccentColor'; });
 
 	local Toggled = false;
-	local ToggleAnimToken = 0;
-	local WindowTween = nil;
+	local ToggleToken = 0;
+	local ScaleTween = nil;
+	local PosTween = nil;
+	local BaseWindowPos = Outer.Position;
 	local CursorMoveConn = nil;
-	local CursorStepConn = nil;
 	local IconGuardConn = nil;
 	local SavedMouseIconEnabled = nil;
 	local SavedMouseIcon = nil;
 
-	local function PlaceCursor(Point)
-		local Inset = GetGuiInsetOffset();
-		local X = Point.X - Inset.X;
-		local Y = Point.Y - Inset.Y;
-		CursorArrow.Position = UDim2.fromOffset(X, Y - 1);
-		CursorOutline.Position = UDim2.fromOffset(X - 1, Y - 2);
+	Outer:GetPropertyChangedSignal('Position'):Connect(function()
+		if (not PosTween) or PosTween.PlaybackState ~= Enum.PlaybackState.Playing then
+			BaseWindowPos = Outer.Position;
+		end;
+	end);
+
+	local function CancelWindowTweens()
+		if ScaleTween then ScaleTween:Cancel(); ScaleTween = nil; end;
+		if PosTween then PosTween:Cancel(); PosTween = nil; end;
 	end;
 
-	local function ForceHideSystemCursor()
-		if InputService.MouseIconEnabled then
-			InputService.MouseIconEnabled = false;
-		end;
-		pcall(function()
-			if Mouse.Icon ~= '' then
-				Mouse.Icon = '';
-			end;
-		end);
+	local function PlaceCursorAt(x, y)
+		local cx = x - CachedInset.X;
+		local cy = y - CachedInset.Y;
+		CursorArrow.Position = UDim2.fromOffset(cx, cy - 1);
+		CursorOutline.Position = UDim2.fromOffset(cx - 1, cy - 2);
 	end;
 
 	local function SetCustomCursorEnabled(Enabled)
@@ -4811,48 +4136,37 @@ function Library:CreateWindow(...)
 				pcall(function() SavedMouseIcon = Mouse.Icon; end);
 			end;
 
+			local loc = InputService:GetMouseLocation();
+			PlaceCursorAt(loc.X, loc.Y);
 			CursorOutline.Visible = true;
 			CursorArrow.Visible = true;
 			CursorArrow.ImageColor3 = Library.AccentColor;
-			PlaceCursor(InputService:GetMouseLocation());
-			ForceHideSystemCursor();
+
+			if InputService.MouseIconEnabled then
+				InputService.MouseIconEnabled = false;
+			end;
+			pcall(function()
+				if Mouse.Icon ~= '' then Mouse.Icon = ''; end;
+			end);
 
 			if not CursorMoveConn then
 				CursorMoveConn = InputService.InputChanged:Connect(function(Input)
 					if Toggled and Input.UserInputType == Enum.UserInputType.MouseMovement then
-						PlaceCursor(Vector2.new(Input.Position.X, Input.Position.Y));
+						PlaceCursorAt(Input.Position.X, Input.Position.Y);
 					end;
-				end);
-			end;
-
-			if not CursorStepConn then
-				CursorStepConn = RenderStepped:Connect(function()
-					if not Toggled then return; end;
-					PlaceCursor(InputService:GetMouseLocation());
-					ForceHideSystemCursor();
 				end);
 			end;
 
 			if not IconGuardConn then
-				IconGuardConn = InputService:GetPropertyChangedSignal('MouseIconEnabled'):Connect(function()
+				IconGuardConn = InputService.MouseIconEnabledChanged:Connect(function()
 					if Toggled and InputService.MouseIconEnabled then
-						ForceHideSystemCursor();
+						InputService.MouseIconEnabled = false;
 					end;
 				end);
 			end;
 		else
-			if CursorMoveConn then
-				CursorMoveConn:Disconnect();
-				CursorMoveConn = nil;
-			end;
-			if CursorStepConn then
-				CursorStepConn:Disconnect();
-				CursorStepConn = nil;
-			end;
-			if IconGuardConn then
-				IconGuardConn:Disconnect();
-				IconGuardConn = nil;
-			end;
+			if CursorMoveConn then CursorMoveConn:Disconnect(); CursorMoveConn = nil; end;
+			if IconGuardConn then IconGuardConn:Disconnect(); IconGuardConn = nil; end;
 
 			CursorOutline.Visible = false;
 			CursorArrow.Visible = false;
@@ -4885,68 +4199,79 @@ function Library:CreateWindow(...)
 		end;
 	end;
 
-	local ToggleLock = false;
-
 	function Library:Toggle()
-		if ToggleLock then return; end;
-		ToggleLock = true;
+		ToggleToken += 1;
+		local Token = ToggleToken;
+		CancelWindowTweens();
 
-		ToggleAnimToken = ToggleAnimToken + 1;
-		local Token = ToggleAnimToken;
-
-		if WindowTween then
-			WindowTween:Cancel();
-			WindowTween = nil;
-		end;
-
-		local OpenDuration = math.clamp(tonumber(Config.MenuFadeTime) or 0.14, 0.08, 0.24);
-		local CloseDuration = math.clamp(OpenDuration * 0.78, 0.07, 0.18);
-
+		local Duration = math.clamp((tonumber(Config.MenuFadeTime) or 0.14) * 1.25, 0.14, 0.22);
 		Toggled = not Toggled;
 		ModalElement.Modal = Toggled;
-		Library:SetMenuOpenState(Toggled, Toggled and OpenDuration or CloseDuration);
+		Library:SetSnowPausedForAnim(true);
+		Library:SetMenuOpenState(Toggled, Duration);
 
 		if not Toggled then
-			for Frame, _ in next, Library.OpenedFrames do
-				if Frame and Frame.Parent then
-					Frame.Visible = false;
-				end;
+			for Frame in next, Library.OpenedFrames do
+				if Frame and Frame.Parent then Frame.Visible = false; end;
 			end;
 			table.clear(Library.OpenedFrames);
-			SetCustomCursorEnabled(false);
 
-			WindowTween = TweenService:Create(
+			local StartPos = Outer.Position;
+			BaseWindowPos = StartPos;
+
+			ScaleTween = TweenService:Create(
 				WindowScale,
-				TweenInfo.new(CloseDuration, Enum.EasingStyle.Quad, Enum.EasingDirection.In),
-				{ Scale = 0.97; }
+				TweenInfo.new(Duration, Enum.EasingStyle.Quad, Enum.EasingDirection.In),
+				{ Scale = 0.96 }
 			);
-			WindowTween:Play();
+			PosTween = TweenService:Create(
+				Outer,
+				TweenInfo.new(Duration, Enum.EasingStyle.Quad, Enum.EasingDirection.In),
+				{ Position = StartPos + UDim2.fromOffset(0, 6) }
+			);
 
-			task.delay(CloseDuration, function()
-				if ToggleAnimToken == Token and not Toggled then
+			ScaleTween:Play();
+			PosTween:Play();
+
+			ScaleTween.Completed:Once(function(state)
+				if state == Enum.PlaybackState.Completed and ToggleToken == Token and not Toggled then
 					Outer.Visible = false;
+					Outer.Position = BaseWindowPos;
+					WindowScale.Scale = 1;
+					Library:SetSnowPausedForAnim(false);
+					SetCustomCursorEnabled(false);
 				end;
 			end);
 		else
-			WindowScale.Scale = 0.965;
-			Outer.Visible = true;
+			local TargetPos = BaseWindowPos;
+			if not Outer.Visible then
+				WindowScale.Scale = 0.96;
+				Outer.Position = TargetPos + UDim2.fromOffset(0, 8);
+				Outer.Visible = true;
+			end;
+
 			SetCustomCursorEnabled(true);
 
-			WindowTween = TweenService:Create(
+			ScaleTween = TweenService:Create(
 				WindowScale,
-				TweenInfo.new(OpenDuration, Enum.EasingStyle.Quad, Enum.EasingDirection.Out),
-				{ Scale = 1; }
+				TweenInfo.new(Duration, Enum.EasingStyle.Quad, Enum.EasingDirection.Out),
+				{ Scale = 1 }
 			);
-			WindowTween:Play();
+			PosTween = TweenService:Create(
+				Outer,
+				TweenInfo.new(Duration, Enum.EasingStyle.Quad, Enum.EasingDirection.Out),
+				{ Position = TargetPos }
+			);
 
-			task.defer(function()
-				if ToggleAnimToken == Token and Toggled then
-					Library:NotifyResize();
+			ScaleTween:Play();
+			PosTween:Play();
+
+			ScaleTween.Completed:Once(function(state)
+				if state == Enum.PlaybackState.Completed and ToggleToken == Token and Toggled then
+					Library:SetSnowPausedForAnim(false);
 				end;
 			end);
 		end;
-
-		ToggleLock = false;
 	end;
 
 	Library:GiveSignal(InputService.InputBegan:Connect(function(Input, Processed)
