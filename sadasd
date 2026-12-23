@@ -1,4 +1,4 @@
--- Glow-Ware UI Library (Slate Graphite + Snowfall + Exact Wireframe + Resizing Module Grip + Active-Tab Button Indicator + Hover-Guarded Toggles + Game Detector + Backdrop Dim)
+-- Glow-Ware UI Library (Slate Graphite + Snowfall + Exact Wireframe + Resizing Module Grip + Top Active-Tab Indicator + Hover-Guarded Toggles + Game Detector + Backdrop Dim)
 -- Zero-lag toggle + ImageLabel arrow cursor (replaces system cursor while open) + flat sliders + DualSlider
 -- Enhanced KeyPickers (Copy config context menu, auto-sizing pill, hover animations) + Toggle-matched hover animations on Dropdowns & Sliders
 local InputService = game:GetService('UserInputService');
@@ -3675,7 +3675,7 @@ function Library:CreateWindow(...)
 		Library:AddToRegistry(TabButton, { BackgroundColor3 = 'BackgroundColor'; BorderColor3 = 'OutlineColor'; });
 
 		local TabLabel = Library:CreateLabel({
-			Position = UDim2.new(0, 0, 0, 0);
+			Position = UDim2.new(0, 0, 0, 1);
 			Size = UDim2.new(1, 0, 1, -1);
 			Text = Name;
 			TextSize = 14;
@@ -3683,12 +3683,12 @@ function Library:CreateWindow(...)
 			Parent = TabButton;
 		});
 
-		-- Accent indicator only shown on the currently selected tab button
+		-- Top accent indicator only shown on the currently selected tab button
 		local ActiveIndicator = Library:Create('Frame', {
 			Name = 'ActiveIndicator';
 			BackgroundColor3 = Library.AccentColor;
 			BorderSizePixel = 0;
-			Position = UDim2.new(0, 4, 1, -2);
+			Position = UDim2.new(0, 4, 0, 0);
 			Size = UDim2.new(1, -8, 0, 2);
 			Visible = false;
 			ZIndex = 4;
