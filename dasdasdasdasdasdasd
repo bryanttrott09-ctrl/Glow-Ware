@@ -53,6 +53,7 @@ local Library = {
     ResizeCallbacks = {};
     SnowParticles = {};
     SnowEnabled = true;
+    WireframeDrag = true;
     MenuOpen = false;
     SnowDensity = 55;
     NotifyOnError = true;
@@ -216,93 +217,87 @@ function Library:IsMouseOverColorPicker(ToggleObj)
     return false;
 end;
 
-function Library:CreateWireframeOverlay(Name, ZIndex)
-    local Frame = Library:Create('Frame', {
-        Name = Name or 'WireframeOverlay';
-        BackgroundTransparency = 1;
-        BorderSizePixel = 0;
-        Visible = false;
-        ZIndex = ZIndex or 500;
-        Parent = ScreenGui;
-    });
-
-    local Stroke = Library:Create('UIStroke', {
-        Color = Library.AccentColor;
-        Thickness = 2;
-        Transparency = 0;
-        LineJoinMode = Enum.LineJoinMode.Miter;
-        Parent = Frame;
-    });
-
-    local Fill = Library:Create('Frame', {
-        BackgroundColor3 = Library.AccentColor;
-        BackgroundTransparency = 0.9;
-        BorderSizePixel = 0;
-        Size = UDim2.fromScale(1, 1);
-        ZIndex = Frame.ZIndex;
-        Parent = Frame;
-    });
-
-    Library:AddToRegistry(Stroke, { Color = 'AccentColor'; });
-    Library:AddToRegistry(Fill, { BackgroundColor3 = 'AccentColor'; });
-
-    return Frame, Stroke;
-end;
-
-local function SyncWireframeToInstance(WireFrame, Inst, OverridePos, OverrideSize)
-    local Inset = GetGuiInsetOffset();
-    local AbsPos = OverridePos or Inst.AbsolutePosition;
-    local AbsSize = OverrideSize or Inst.AbsoluteSize;
-
-    WireFrame.AnchorPoint = Vector2.zero;
-    WireFrame.Position = UDim2.fromOffset(AbsPos.X - Inset.X, AbsPos.Y - Inset.Y);
-    WireFrame.Size = UDim2.fromOffset(AbsSize.X, AbsSize.Y);
-end;
-
-function Library:MakeWireframeDraggable(Instance, Cutoff)
+-- Exact Wireframe Drag behavior (creates wireframe immediately on click, moves only wireframe while dragging, snaps on release)
+function Library:MakeWireframeDraggable(Instance, Cutoff, IsWindow)
+    if IsWindow == nil then IsWindow = true; end;
     Instance.Active = true;
-    local WireFrame = Library:CreateWireframeOverlay('DragWireframe', 520);
 
     Instance.InputBegan:Connect(function(Input)
-        if Input.UserInputType == Enum.UserInputType.MouseButton1 then
-            local Inset = GetGuiInsetOffset();
-            local MouseNow = Vector2.new(Mouse.X, Mouse.Y);
-            local AbsPos = Instance.AbsolutePosition;
-            local AbsSize = Instance.AbsoluteSize;
-            local OffsetFromTopLeft = MouseNow - AbsPos;
+        if Input.UserInputType == Enum.UserInputType.MouseButton1 or Input.UserInputType == Enum.UserInputType.Touch then
+            local StartPos = Instance.Position;
+            local DragStart = Input.Position;
 
-            if OffsetFromTopLeft.Y > (Cutoff or 40) then
+            if (DragStart.Y - Instance.AbsolutePosition.Y) > (Cutoff or 40) then
                 return;
             end;
 
-            SyncWireframeToInstance(WireFrame, Instance, AbsPos, AbsSize);
-            WireFrame.Visible = true;
+            local Wireframe = nil;
+            local ChangedConn, EndedConn;
 
-            while InputService:IsMouseButtonPressed(Enum.UserInputType.MouseButton1) do
-                local CurrentMouse = Vector2.new(Mouse.X, Mouse.Y);
-                local NewTopLeft = CurrentMouse - OffsetFromTopLeft;
-                WireFrame.AnchorPoint = Vector2.zero;
-                WireFrame.Position = UDim2.fromOffset(NewTopLeft.X - Inset.X, NewTopLeft.Y - Inset.Y);
-                WireFrame.Size = UDim2.fromOffset(AbsSize.X, AbsSize.Y);
-                RenderStepped:Wait();
+            if IsWindow and Library.WireframeDrag then
+                Wireframe = Library:Create('Frame', {
+                    Name = 'DragWireframe';
+                    Size = Instance.Size;
+                    SizeConstraint = Instance.SizeConstraint;
+                    Position = Instance.Position;
+                    AnchorPoint = Instance.AnchorPoint;
+                    BackgroundTransparency = 1;
+                    BorderSizePixel = 0;
+                    Active = false;
+                    ZIndex = 100000;
+                    Parent = Library.ScreenGui;
+                });
+
+                local Stroke = Library:Create('UIStroke', {
+                    Color = Library.AccentColor;
+                    Thickness = 1;
+                    ApplyStrokeMode = Enum.ApplyStrokeMode.Border;
+                    Parent = Wireframe;
+                });
+
+                Library:AddToRegistry(Stroke, {
+                    Color = 'AccentColor';
+                });
             end;
 
-            local FinalTopLeftX = WireFrame.Position.X.Offset + Inset.X;
-            local FinalTopLeftY = WireFrame.Position.Y.Offset + Inset.Y;
-            WireFrame.Visible = false;
+            ChangedConn = InputService.InputChanged:Connect(function(Change)
+                if Change.UserInputType == Enum.UserInputType.MouseMovement or Change == Input then
+                    local Delta = Change.Position - DragStart;
 
-            Instance.Position = UDim2.new(
-                0,
-                FinalTopLeftX + (AbsSize.X * Instance.AnchorPoint.X) - Inset.X,
-                0,
-                FinalTopLeftY + (AbsSize.Y * Instance.AnchorPoint.Y) - Inset.Y
-            );
+                    if IsWindow and Library.WireframeDrag then
+                        if Wireframe then
+                            Wireframe.Position = UDim2.new(
+                                StartPos.X.Scale, StartPos.X.Offset + Delta.X,
+                                StartPos.Y.Scale, StartPos.Y.Offset + Delta.Y
+                            );
+                        end;
+                    else
+                        Instance.Position = UDim2.new(
+                            StartPos.X.Scale, StartPos.X.Offset + Delta.X,
+                            StartPos.Y.Scale, StartPos.Y.Offset + Delta.Y
+                        );
+                    end;
+                end;
+            end);
+
+            EndedConn = InputService.InputEnded:Connect(function(EndInput)
+                if EndInput == Input or EndInput.UserInputType == Enum.UserInputType.Touch then
+                    if ChangedConn then ChangedConn:Disconnect(); end;
+                    if EndedConn then EndedConn:Disconnect(); end;
+
+                    if IsWindow and Library.WireframeDrag and Wireframe then
+                        Instance.Position = Wireframe.Position;
+                        Wireframe:Destroy();
+                        Wireframe = nil;
+                    end;
+                end;
+            end);
         end;
     end);
 end;
 
-function Library:MakeDraggable(Instance, Cutoff)
-    Library:MakeWireframeDraggable(Instance, Cutoff);
+function Library:MakeDraggable(Instance, Cutoff, IsWindow)
+    Library:MakeWireframeDraggable(Instance, Cutoff, IsWindow);
 end;
 
 function Library:AddToolTip(InfoStr, HoverInstance)
@@ -594,75 +589,108 @@ local function BuildRealisticSantaHat(Parent)
     local Hat = Library:Create('Frame', {
         Name = 'SantaHat';
         BackgroundTransparency = 1;
-        Position = UDim2.fromOffset(-34, -44);
-        Size = UDim2.fromOffset(146, 92);
+        Position = UDim2.fromOffset(-34, -46);
+        Size = UDim2.fromOffset(154, 98);
         ZIndex = 45;
         Parent = Parent;
     });
 
-    local ConeBody = Library:Create('Frame', {
-        BackgroundColor3 = Color3.fromRGB(168, 28, 34);
+    -- Soft contact shadow under the brim onto the top-left border
+    local ContactShadow = Library:Create('Frame', {
+        Name = 'ContactShadow';
+        BackgroundColor3 = Color3.fromRGB(0, 0, 0);
+        BackgroundTransparency = 0.62;
         BorderSizePixel = 0;
-        Position = UDim2.fromOffset(14, 18);
+        Position = UDim2.fromOffset(22, 56);
+        Size = UDim2.fromOffset(82, 12);
+        Rotation = -9;
+        ZIndex = 44;
+        Parent = Hat;
+    });
+    Library:ApplyCorner(ContactShadow, 6);
+
+    -- Velvet cone segments with directional lighting & sheen
+    local ConeBase = Library:Create('Frame', {
+        Name = 'ConeBase';
+        BackgroundColor3 = Color3.fromRGB(168, 22, 30);
+        BorderSizePixel = 0;
+        Position = UDim2.fromOffset(16, 18);
         Size = UDim2.fromOffset(92, 46);
         Rotation = -20;
         ZIndex = 46;
         Parent = Hat;
     });
-    Library:ApplyCorner(ConeBody, 22);
-
+    Library:ApplyCorner(ConeBase, 22);
     Library:Create('UIGradient', {
         Color = ColorSequence.new({
-            ColorSequenceKeypoint.new(0, Color3.fromRGB(214, 52, 58));
-            ColorSequenceKeypoint.new(0.55, Color3.fromRGB(166, 26, 32));
-            ColorSequenceKeypoint.new(1, Color3.fromRGB(108, 14, 19));
+            ColorSequenceKeypoint.new(0.00, Color3.fromRGB(98, 8, 14));
+            ColorSequenceKeypoint.new(0.32, Color3.fromRGB(206, 36, 46));
+            ColorSequenceKeypoint.new(0.68, Color3.fromRGB(228, 52, 60));
+            ColorSequenceKeypoint.new(1.00, Color3.fromRGB(110, 12, 18));
         });
         Rotation = 78;
-        Parent = ConeBody;
+        Parent = ConeBase;
     });
 
-    local FoldShadow = Library:Create('Frame', {
-        BackgroundColor3 = Color3.fromRGB(82, 10, 14);
-        BackgroundTransparency = 0.35;
+    local VelvetSheen = Library:Create('Frame', {
+        Name = 'VelvetSheen';
+        BackgroundColor3 = Color3.fromRGB(255, 145, 150);
+        BackgroundTransparency = 0.82;
         BorderSizePixel = 0;
-        Position = UDim2.fromOffset(38, 26);
-        Size = UDim2.fromOffset(48, 10);
-        Rotation = -12;
+        Position = UDim2.fromOffset(28, 24);
+        Size = UDim2.fromOffset(58, 7);
+        Rotation = -16;
+        ZIndex = 47;
+        Parent = Hat;
+    });
+    Library:ApplyCorner(VelvetSheen, 4);
+
+    local FoldShadow = Library:Create('Frame', {
+        Name = 'FoldShadow';
+        BackgroundColor3 = Color3.fromRGB(76, 8, 13);
+        BackgroundTransparency = 0.34;
+        BorderSizePixel = 0;
+        Position = UDim2.fromOffset(44, 31);
+        Size = UDim2.fromOffset(46, 10);
+        Rotation = -10;
         ZIndex = 47;
         Parent = Hat;
     });
     Library:ApplyCorner(FoldShadow, 5);
 
     local Tail = Library:Create('Frame', {
-        BackgroundColor3 = Color3.fromRGB(142, 22, 28);
+        Name = 'Tail';
+        BackgroundColor3 = Color3.fromRGB(152, 20, 28);
         BorderSizePixel = 0;
-        Position = UDim2.fromOffset(78, 26);
-        Size = UDim2.fromOffset(52, 24);
-        Rotation = 24;
+        Position = UDim2.fromOffset(78, 24);
+        Size = UDim2.fromOffset(54, 25);
+        Rotation = 25;
         ZIndex = 46;
         Parent = Hat;
     });
     Library:ApplyCorner(Tail, 12);
-
     Library:Create('UIGradient', {
         Color = ColorSequence.new({
-            ColorSequenceKeypoint.new(0, Color3.fromRGB(185, 36, 42));
-            ColorSequenceKeypoint.new(1, Color3.fromRGB(102, 14, 19));
+            ColorSequenceKeypoint.new(0.00, Color3.fromRGB(205, 38, 46));
+            ColorSequenceKeypoint.new(0.60, Color3.fromRGB(150, 20, 28));
+            ColorSequenceKeypoint.new(1.00, Color3.fromRGB(88, 10, 15));
         });
-        Rotation = 90;
+        Rotation = 92;
         Parent = Tail;
     });
 
+    -- Scalloped faux-fur brim with stitched edge shading
     local BrimPuffs = {
         { x = 0,  y = 48, w = 34, h = 28, r = 14 },
-        { x = 22, y = 44, w = 36, h = 28, r = 14 },
+        { x = 22, y = 44, w = 36, h = 29, r = 14 },
         { x = 46, y = 40, w = 36, h = 28, r = 14 },
         { x = 70, y = 36, w = 32, h = 26, r = 13 },
     };
 
     for i, Puff in ipairs(BrimPuffs) do
         local El = Library:Create('Frame', {
-            BackgroundColor3 = Color3.fromRGB(240, 242, 246);
+            Name = 'BrimPuff_' .. i;
+            BackgroundColor3 = Color3.fromRGB(242, 244, 248);
             BorderSizePixel = 0;
             Position = UDim2.fromOffset(Puff.x, Puff.y);
             Size = UDim2.fromOffset(Puff.w, Puff.h);
@@ -671,33 +699,76 @@ local function BuildRealisticSantaHat(Parent)
             Parent = Hat;
         });
         Library:ApplyCorner(El, Puff.r);
+        Library:Create('UIStroke', {
+            Color = Color3.fromRGB(184, 190, 200);
+            Thickness = 1;
+            Transparency = 0.45;
+            Parent = El;
+        });
         Library:Create('UIGradient', {
             Color = ColorSequence.new({
-                ColorSequenceKeypoint.new(0, Color3.fromRGB(255, 255, 255));
-                ColorSequenceKeypoint.new(1, Color3.fromRGB(190, 195, 203));
+                ColorSequenceKeypoint.new(0.00, Color3.fromRGB(255, 255, 255));
+                ColorSequenceKeypoint.new(0.65, Color3.fromRGB(232, 236, 242));
+                ColorSequenceKeypoint.new(1.00, Color3.fromRGB(180, 186, 196));
             });
             Rotation = 90;
             Parent = El;
         });
     end;
 
-    local Pom = Library:Create('Frame', {
-        BackgroundColor3 = Color3.fromRGB(246, 248, 251);
-        BorderSizePixel = 0;
-        Position = UDim2.fromOffset(116, 36);
-        Size = UDim2.fromOffset(26, 26);
+    -- Fluffy multi-tuft pom-pom
+    local PomGroup = Library:Create('Frame', {
+        Name = 'PomGroup';
+        BackgroundTransparency = 1;
+        Position = UDim2.fromOffset(118, 35);
+        Size = UDim2.fromOffset(28, 28);
         ZIndex = 51;
         Parent = Hat;
     });
-    Library:ApplyCorner(Pom, 13);
-    Library:Create('UIGradient', {
-        Color = ColorSequence.new({
-            ColorSequenceKeypoint.new(0, Color3.fromRGB(255, 255, 255));
-            ColorSequenceKeypoint.new(1, Color3.fromRGB(184, 189, 198));
-        });
-        Rotation = 115;
+
+    local Pom = Library:Create('Frame', {
+        Name = 'PomCore';
+        BackgroundColor3 = Color3.fromRGB(246, 248, 251);
+        BorderSizePixel = 0;
+        Size = UDim2.fromScale(1, 1);
+        ZIndex = 51;
+        Parent = PomGroup;
+    });
+    Library:ApplyCorner(Pom, 14);
+    Library:Create('UIStroke', {
+        Color = Color3.fromRGB(180, 186, 196);
+        Thickness = 1;
+        Transparency = 0.45;
         Parent = Pom;
     });
+    Library:Create('UIGradient', {
+        Color = ColorSequence.new({
+            ColorSequenceKeypoint.new(0.00, Color3.fromRGB(255, 255, 255));
+            ColorSequenceKeypoint.new(0.70, Color3.fromRGB(232, 236, 242));
+            ColorSequenceKeypoint.new(1.00, Color3.fromRGB(178, 184, 195));
+        });
+        Rotation = 120;
+        Parent = Pom;
+    });
+
+    local pomTufts = {
+        { x = 2,  y = 4,  s = 12 },
+        { x = 12, y = 1,  s = 13 },
+        { x = 14, y = 12, s = 12 },
+        { x = 4,  y = 14, s = 11 },
+    };
+    for i, t in ipairs(pomTufts) do
+        local tuft = Library:Create('Frame', {
+            Name = 'PomTuft_' .. i;
+            BackgroundColor3 = Color3.fromRGB(255, 255, 255);
+            BorderSizePixel = 0;
+            Position = UDim2.fromOffset(t.x, t.y);
+            Size = UDim2.fromOffset(t.s, t.s);
+            ZIndex = 52;
+            Parent = PomGroup;
+        });
+        Library:ApplyCorner(tuft, math.floor(t.s / 2));
+    end;
 
     return Hat;
 end;
@@ -2774,7 +2845,7 @@ do
 
     Library.Watermark = WatermarkOuter;
     Library.WatermarkText = WatermarkLabel;
-    Library:MakeDraggable(Library.Watermark);
+    Library:MakeDraggable(Library.Watermark, nil, false);
 
     local KeybindOuter = Library:Create('Frame', {
         AnchorPoint = Vector2.new(0, 0.5);
@@ -2840,7 +2911,7 @@ do
 
     Library.KeybindFrame = KeybindOuter;
     Library.KeybindContainer = KeybindContainer;
-    Library:MakeDraggable(KeybindOuter);
+    Library:MakeDraggable(KeybindOuter, nil, false);
 end;
 
 function Library:SetWatermarkVisibility(Bool) Library.Watermark.Visible = Bool; end;
@@ -2954,6 +3025,10 @@ function Library:CreateWindow(...)
     if typeof(Config.Position) ~= 'UDim2' then Config.Position = UDim2.fromOffset(175, 50); end;
     if typeof(Config.Size) ~= 'UDim2' then Config.Size = UDim2.fromOffset(560, 610); end;
 
+    if Config.WireframeDrag ~= nil then
+        Library.WireframeDrag = Config.WireframeDrag;
+    end;
+
     local MinSize = typeof(Config.MinSize) == 'Vector2' and Config.MinSize or Vector2.new(430, 420);
     local MaxSize = typeof(Config.MaxSize) == 'Vector2' and Config.MaxSize or Vector2.new(1100, 920);
 
@@ -2976,7 +3051,7 @@ function Library:CreateWindow(...)
     });
 
     Library:ApplyCorner(Outer, 3);
-    Library:MakeWireframeDraggable(Outer, 28);
+    Library:MakeWireframeDraggable(Outer, 28, true);
     BuildRealisticSantaHat(Outer);
 
     local Inner = Library:Create('Frame', {
@@ -3063,9 +3138,11 @@ function Library:CreateWindow(...)
     Library:ApplyCorner(TabContainer, 2);
     Library:AddToRegistry(TabContainer, { BackgroundColor3 = 'MainColor'; BorderColor3 = 'OutlineColor'; });
 
-    -- Wireframe Resize Handle (bottom-right)
-    local ResizeHandle = Library:Create('Frame', {
+    -- Exact Wireframe Resize Handle (bottom-right)
+    local ResizeHandle = Library:Create('TextButton', {
         Name = 'ResizeHandle';
+        Text = '';
+        AutoButtonColor = false;
         BackgroundColor3 = Library.ElevatedColor;
         BorderColor3 = Library.OutlineColor;
         Position = UDim2.new(1, -16, 1, -16);
@@ -3078,41 +3155,81 @@ function Library:CreateWindow(...)
 
     Library:CreateLabel({
         Size = UDim2.fromScale(1, 1);
-        Text = '//';
-        TextSize = 12;
-        TextColor3 = Library.MutedTextColor;
+        Text = '◢';
+        TextSize = 14;
+        TextColor3 = Library.AccentColor;
         ZIndex = 51;
         Parent = ResizeHandle;
     });
 
-    local ResizeWireframe = Library:CreateWireframeOverlay('ResizeWireframe', 525);
-
     ResizeHandle.InputBegan:Connect(function(Input)
-        if Input.UserInputType == Enum.UserInputType.MouseButton1 then
-            local Inset = GetGuiInsetOffset();
-            local StartMouse = Vector2.new(Mouse.X, Mouse.Y);
-            local StartAbsPos = Outer.AbsolutePosition;
-            local StartSize = Vector2.new(Outer.AbsoluteSize.X, Outer.AbsoluteSize.Y);
+        if Input.UserInputType ~= Enum.UserInputType.MouseButton1
+            and Input.UserInputType ~= Enum.UserInputType.Touch then
+            return;
+        end;
 
-            SyncWireframeToInstance(ResizeWireframe, Outer, StartAbsPos, StartSize);
-            ResizeWireframe.Visible = true;
+        local StartSize = Outer.Size;
+        local DragStart = Input.Position;
+        local HasMoved = false;
+        local Wireframe = nil;
+        local ChangedConn, EndedConn;
 
-            while InputService:IsMouseButtonPressed(Enum.UserInputType.MouseButton1) do
-                local Delta = Vector2.new(Mouse.X, Mouse.Y) - StartMouse;
-                local NewW = math.clamp(StartSize.X + Delta.X, MinSize.X, MaxSize.X);
-                local NewH = math.clamp(StartSize.Y + Delta.Y, MinSize.Y, MaxSize.Y);
-
-                ResizeWireframe.AnchorPoint = Vector2.zero;
-                ResizeWireframe.Position = UDim2.fromOffset(StartAbsPos.X - Inset.X, StartAbsPos.Y - Inset.Y);
-                ResizeWireframe.Size = UDim2.fromOffset(NewW, NewH);
-                RenderStepped:Wait();
+        ChangedConn = InputService.InputChanged:Connect(function(Change)
+            if Change.UserInputType ~= Enum.UserInputType.MouseMovement and Change ~= Input then
+                return;
             end;
 
-            local FinalSize = ResizeWireframe.Size;
-            ResizeWireframe.Visible = false;
-            Outer.Size = FinalSize;
-            Library:NotifyResize();
-        end;
+            local Delta = Change.Position - DragStart;
+            if Delta.Magnitude <= 2 then return; end;
+            HasMoved = true;
+
+            local newW = math.clamp(StartSize.X.Offset + Delta.X, MinSize.X, MaxSize.X);
+            local newH = math.clamp(StartSize.Y.Offset + Delta.Y, MinSize.Y, MaxSize.Y);
+            local newSize = UDim2.fromOffset(newW, newH);
+
+            if Library.WireframeDrag then
+                if not Wireframe then
+                    Wireframe = Library:Create('Frame', {
+                        Size = Outer.Size;
+                        Position = Outer.Position;
+                        AnchorPoint = Outer.AnchorPoint;
+                        BackgroundTransparency = 1;
+                        Active = false;
+                        ZIndex = 100000;
+                        Parent = Library.ScreenGui;
+                    });
+                    local Stroke = Library:Create('UIStroke', {
+                        Color = Library.AccentColor;
+                        Thickness = 1;
+                        ApplyStrokeMode = Enum.ApplyStrokeMode.Border;
+                        Parent = Wireframe;
+                    });
+                    Library:AddToRegistry(Stroke, {
+                        Color = 'AccentColor';
+                    });
+                end;
+                Wireframe.Size = newSize;
+                Wireframe.Position = Outer.Position;
+            else
+                Outer.Size = newSize;
+                Library:NotifyResize();
+            end;
+        end);
+
+        EndedConn = InputService.InputEnded:Connect(function(EndInput)
+            if EndInput ~= Input and EndInput.UserInputType ~= Enum.UserInputType.Touch then
+                return;
+            end;
+
+            if ChangedConn then ChangedConn:Disconnect(); end;
+            if EndedConn then EndedConn:Disconnect(); end;
+
+            if Library.WireframeDrag and HasMoved and Wireframe then
+                Outer.Size = Wireframe.Size;
+                Wireframe:Destroy();
+                Library:NotifyResize();
+            end;
+        end);
     end);
 
     function Window:SetWindowTitle(Title) WindowLabel.Text = Title; end;
