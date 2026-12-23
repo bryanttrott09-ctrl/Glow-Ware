@@ -1,7 +1,7 @@
 -- Glow-Ware UI Library (Slate Graphite + Snowfall + Exact Wireframe + Resizing Module Grip + Top Active-Tab Indicator + Hover-Guarded Toggles + Game Detector + Backdrop Dim)
 -- Zero-lag toggle + ImageLabel arrow cursor (replaces system cursor while open) + flat sliders + DualSlider
--- Enhanced KeyPickers (Copy config context menu, auto-sizing pill, hover animations) + Toggle-matched hover animations on Dropdowns & Sliders
--- Integrated ThemeManager & SaveManager (AntiBrain folder/game layout, Color3/EnumItem serialization, autoload)
+-- Enhanced KeyPickers (Copy config context menu, auto-sizing pill, hover animations) + Toggle-matched hover animations on Dropdowns, Sliders & Inputs
+-- Smooth UIScale + token-guarded open/close transitions + Integrated ThemeManager & SaveManager
 local HttpService = game:GetService('HttpService');
 local InputService = game:GetService('UserInputService');
 local TextService = game:GetService('TextService');
@@ -1725,7 +1725,6 @@ do
 			RefreshPickVisuals();
 		end);
 
-		-- Context Menu (Modes + Copy flag config)
 		local ContextMenu = {};
 		do
 			ContextMenu.Container = Library:Create('Frame', {
@@ -2367,7 +2366,7 @@ do
 		local Groupbox = self;
 		local Container = Groupbox.Container;
 
-		Library:CreateLabel({
+		local InputTitle = Library:CreateLabel({
 			Size = UDim2.new(1, 0, 0, 15);
 			TextSize = 14;
 			Text = Info.Text;
@@ -2398,9 +2397,8 @@ do
 		});
 
 		Library:ApplyCorner(TextBoxInner, 3);
-		Library:ApplyBorder(TextBoxInner, 'OutlineColor', 1, 0.35);
+		local TextBoxStroke = Library:ApplyBorder(TextBoxInner, 'OutlineColor', 1, 0.35);
 		Library:AddToRegistry(TextBoxInner, { BackgroundColor3 = 'MainColor'; BorderColor3 = 'OutlineColor'; });
-		Library:OnHighlight(TextBoxOuter, TextBoxOuter, { BorderColor3 = 'AccentColor' }, { BorderColor3 = 'Black' });
 
 		if type(Info.Tooltip) == 'string' then Library:AddToolTip(Info.Tooltip, TextBoxOuter); end;
 
@@ -2431,6 +2429,57 @@ do
 
 		Library:ApplyTextStroke(Box);
 
+		local HoveringInput = false;
+		local FocusedInput = false;
+
+		local function RefreshInputVisuals()
+			local Active = FocusedInput or HoveringInput;
+			local TargetBg = FocusedInput
+				and Library:GetLighterColor(Library.ElevatedColor, 1.12)
+				or (HoveringInput and Library:GetLighterColor(Library.MainColor, 1.16) or Library.MainColor);
+			local TargetBorder = FocusedInput and Library.AccentColor or (HoveringInput and Library:GetLighterColor(Library.AccentColor, 0.85) or Library.OutlineColor);
+
+			TweenService:Create(TextBoxInner, TweenInfo.new(0.14, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
+				BackgroundColor3 = TargetBg;
+				BorderColor3 = TargetBorder;
+			}):Play();
+
+			TweenService:Create(TextBoxStroke, TweenInfo.new(0.14, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
+				Color = TargetBorder;
+				Thickness = FocusedInput and 1.25 or 1;
+				Transparency = Active and 0.05 or 0.35;
+			}):Play();
+
+			TweenService:Create(TextBoxOuter, TweenInfo.new(0.14, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
+				BorderColor3 = Active and Library.AccentColor or Library.Black;
+			}):Play();
+
+			TweenService:Create(InputTitle, TweenInfo.new(0.14, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
+				Position = UDim2.fromOffset(Active and 2 or 0, 0);
+				TextColor3 = Active and Library:GetLighterColor(Library.FontColor, 1.05) or Library.FontColor;
+			}):Play();
+
+			TweenService:Create(BoxHolder, TweenInfo.new(0.14, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
+				Position = UDim2.new(0, FocusedInput and 8 or 6, 0, 0);
+			}):Play();
+		end;
+
+		TextBoxOuter.MouseEnter:Connect(function()
+			if Library:MouseIsOverOpenedFrame() then return; end;
+			HoveringInput = true;
+			RefreshInputVisuals();
+		end);
+
+		TextBoxOuter.MouseLeave:Connect(function()
+			HoveringInput = false;
+			RefreshInputVisuals();
+		end);
+
+		Box.Focused:Connect(function()
+			FocusedInput = true;
+			RefreshInputVisuals();
+		end);
+
 		function Textbox:SetValue(Text)
 			if Info.MaxLength and #Text > Info.MaxLength then Text = Text:sub(1, Info.MaxLength); end;
 			if Textbox.Numeric and (not tonumber(Text)) and Text:len() > 0 then Text = Textbox.Value; end;
@@ -2442,11 +2491,17 @@ do
 
 		if Textbox.Finished then
 			Box.FocusLost:Connect(function(enter)
+				FocusedInput = false;
+				RefreshInputVisuals();
 				if not enter then return; end;
 				Textbox:SetValue(Box.Text);
 				Library:AttemptSave();
 			end);
 		else
+			Box.FocusLost:Connect(function()
+				FocusedInput = false;
+				RefreshInputVisuals();
+			end);
 			Box:GetPropertyChangedSignal('Text'):Connect(function()
 				Textbox:SetValue(Box.Text);
 				Library:AttemptSave();
@@ -2484,6 +2539,7 @@ do
 
 		function Textbox:OnChanged(Func) Textbox.Changed = Func; Func(Textbox.Value); end;
 
+		RefreshInputVisuals();
 		Groupbox:AddBlank(5);
 		Groupbox:Resize();
 		Options[Idx] = Textbox;
@@ -3949,7 +4005,7 @@ function Library:CreateWindow(...)
 
 	if type(Config.Title) ~= 'string' then Config.Title = 'No title'; end;
 	if type(Config.TabPadding) ~= 'number' then Config.TabPadding = 4; end;
-	if type(Config.MenuFadeTime) ~= 'number' then Config.MenuFadeTime = 0.1; end;
+	if type(Config.MenuFadeTime) ~= 'number' then Config.MenuFadeTime = 0.14; end;
 	if typeof(Config.Position) ~= 'UDim2' then Config.Position = UDim2.fromOffset(175, 50); end;
 	if typeof(Config.Size) ~= 'UDim2' then Config.Size = UDim2.fromOffset(560, 610); end;
 
@@ -3977,6 +4033,11 @@ function Library:CreateWindow(...)
 		Visible = false;
 		ZIndex = 2;
 		Parent = ScreenGui;
+	});
+
+	local WindowScale = Library:Create('UIScale', {
+		Scale = 0.965;
+		Parent = Outer;
 	});
 
 	local WindowRoot = Outer;
@@ -4318,7 +4379,6 @@ function Library:CreateWindow(...)
 			Parent = TabButton;
 		});
 
-		-- Top accent indicator only shown on the currently selected tab button
 		local ActiveIndicator = Library:Create('Frame', {
 			Name = 'ActiveIndicator';
 			BackgroundColor3 = Library.AccentColor;
@@ -4715,6 +4775,8 @@ function Library:CreateWindow(...)
 	Library:AddToRegistry(CursorArrow, { ImageColor3 = 'AccentColor'; });
 
 	local Toggled = false;
+	local ToggleAnimToken = 0;
+	local WindowTween = nil;
 	local CursorMoveConn = nil;
 	local CursorStepConn = nil;
 	local IconGuardConn = nil;
@@ -4829,10 +4891,20 @@ function Library:CreateWindow(...)
 		if ToggleLock then return; end;
 		ToggleLock = true;
 
-		local FadeTime = math.clamp(tonumber(Config.MenuFadeTime) or 0.1, 0.05, 0.16);
+		ToggleAnimToken = ToggleAnimToken + 1;
+		local Token = ToggleAnimToken;
+
+		if WindowTween then
+			WindowTween:Cancel();
+			WindowTween = nil;
+		end;
+
+		local OpenDuration = math.clamp(tonumber(Config.MenuFadeTime) or 0.14, 0.08, 0.24);
+		local CloseDuration = math.clamp(OpenDuration * 0.78, 0.07, 0.18);
+
 		Toggled = not Toggled;
 		ModalElement.Modal = Toggled;
-		Library:SetMenuOpenState(Toggled, FadeTime);
+		Library:SetMenuOpenState(Toggled, Toggled and OpenDuration or CloseDuration);
 
 		if not Toggled then
 			for Frame, _ in next, Library.OpenedFrames do
@@ -4841,13 +4913,34 @@ function Library:CreateWindow(...)
 				end;
 			end;
 			table.clear(Library.OpenedFrames);
-			Outer.Visible = false;
 			SetCustomCursorEnabled(false);
+
+			WindowTween = TweenService:Create(
+				WindowScale,
+				TweenInfo.new(CloseDuration, Enum.EasingStyle.Quad, Enum.EasingDirection.In),
+				{ Scale = 0.97; }
+			);
+			WindowTween:Play();
+
+			task.delay(CloseDuration, function()
+				if ToggleAnimToken == Token and not Toggled then
+					Outer.Visible = false;
+				end;
+			end);
 		else
+			WindowScale.Scale = 0.965;
 			Outer.Visible = true;
 			SetCustomCursorEnabled(true);
+
+			WindowTween = TweenService:Create(
+				WindowScale,
+				TweenInfo.new(OpenDuration, Enum.EasingStyle.Quad, Enum.EasingDirection.Out),
+				{ Scale = 1; }
+			);
+			WindowTween:Play();
+
 			task.defer(function()
-				if Toggled then
+				if ToggleAnimToken == Token and Toggled then
 					Library:NotifyResize();
 				end;
 			end);
