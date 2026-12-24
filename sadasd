@@ -58,7 +58,7 @@ local Library = {
 	BackdropTransparency = 0.42;
 	WireframeDrag = true;
 	MenuOpen = false;
-	SnowDensity = 55;
+	SnowDensity = 35;
 	NotifyOnError = true;
 	GameName = 'Rivals';
 
@@ -79,6 +79,9 @@ local function GetTweenInfo(Time, Style, Direction)
 	end;
 	return info;
 end;
+
+local BackdropOpenInfo = TweenInfo.new(0.14, Enum.EasingStyle.Quint, Enum.EasingDirection.Out);
+local BackdropCloseInfo = TweenInfo.new(0.10, Enum.EasingStyle.Quad, Enum.EasingDirection.In);
 
 local function Tween(InstanceObj, Time, Goals, Style, Direction)
 	if not InstanceObj or not InstanceObj.Parent then return nil; end;
@@ -718,12 +721,17 @@ function Library:AddToolTip(InfoStr, HoverInstance)
 
 	local IsHovering = false;
 	HoverInstance.MouseEnter:Connect(function()
-		if Library:MouseIsOverOpenedFrame() then return; end;
+		if not Library.MenuOpen or Library:MouseIsOverOpenedFrame() then return; end;
 		IsHovering = true;
 		Tooltip.Position = UDim2.fromOffset(Mouse.X + 15, Mouse.Y + 12);
 		Tooltip.Visible = true;
 		task.spawn(function()
 			while IsHovering do
+				if not Library.MenuOpen then
+					IsHovering = false;
+					Tooltip.Visible = false;
+					break;
+				end;
 				RunService.Heartbeat:Wait();
 				Tooltip.Position = UDim2.fromOffset(Mouse.X + 15, Mouse.Y + 12);
 			end;
@@ -788,6 +796,7 @@ local SnowLayer = Library:Create('Frame', {
 });
 
 local BackdropTween = nil;
+local BackdropCloseConn = nil;
 local BackdropToken = 0;
 
 local function RefreshBackdropVisibility(FadeTime)
@@ -795,6 +804,10 @@ local function RefreshBackdropVisibility(FadeTime)
 	BackdropToken += 1;
 	local Token = BackdropToken;
 
+	if BackdropCloseConn then
+		BackdropCloseConn:Disconnect();
+		BackdropCloseConn = nil;
+	end;
 	if BackdropTween then
 		BackdropTween:Cancel();
 		BackdropTween = nil;
@@ -804,11 +817,13 @@ local function RefreshBackdropVisibility(FadeTime)
 	if ShouldShow then BackdropDim.Visible = true; end;
 
 	if FadeTime and FadeTime > 0 then
-		BackdropTween = TweenService:Create(BackdropDim, GetTweenInfo(FadeTime, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
+		local info = ShouldShow and BackdropOpenInfo or BackdropCloseInfo;
+		BackdropTween = TweenService:Create(BackdropDim, info, {
 			BackgroundTransparency = TargetTransparency;
 		});
 		BackdropTween:Play();
-		BackdropTween.Completed:Connect(function(state)
+		BackdropCloseConn = BackdropTween.Completed:Connect(function(state)
+			BackdropCloseConn = nil;
 			if state == Enum.PlaybackState.Completed and BackdropToken == Token and not ShouldShow then
 				BackdropDim.Visible = false;
 			end;
@@ -887,7 +902,7 @@ function Library:SetMenuOpenState(IsOpen, FadeTime)
 end;
 
 function Library:SetSnowIntensity(Density)
-	Library.SnowDensity = math.clamp(tonumber(Density) or 55, 0, 160);
+	Library.SnowDensity = math.clamp(tonumber(Density) or 35, 0, 160);
 	RebuildSnowflakes(Library.SnowDensity);
 end;
 
@@ -3526,7 +3541,7 @@ function Library:CreateWindow(...)
 
 	if type(Config.Title) ~= 'string' then Config.Title = 'No title'; end;
 	if type(Config.TabPadding) ~= 'number' then Config.TabPadding = 4; end;
-	if type(Config.MenuFadeTime) ~= 'number' then Config.MenuFadeTime = 0.12; end;
+	if type(Config.MenuFadeTime) ~= 'number' then Config.MenuFadeTime = 0.14; end;
 	if typeof(Config.Position) ~= 'UDim2' then Config.Position = UDim2.fromOffset(175, 50); end;
 	if typeof(Config.Size) ~= 'UDim2' then Config.Size = UDim2.fromOffset(560, 610); end;
 
@@ -4112,6 +4127,10 @@ function Library:CreateWindow(...)
 	local Toggled = false;
 	local ToggleToken = 0;
 	local ActiveScaleTween = nil;
+	local ActiveCloseConn = nil;
+
+	local OpenScaleInfo = TweenInfo.new(0.15, Enum.EasingStyle.Quint, Enum.EasingDirection.Out);
+	local CloseScaleInfo = TweenInfo.new(0.10, Enum.EasingStyle.Quad, Enum.EasingDirection.In);
 
 	function Library:Toggle()
 		ToggleToken += 1;
@@ -4119,6 +4138,10 @@ function Library:CreateWindow(...)
 		Toggled = not Toggled;
 		ModalElement.Modal = Toggled;
 
+		if ActiveCloseConn then
+			ActiveCloseConn:Disconnect();
+			ActiveCloseConn = nil;
+		end;
 		if ActiveScaleTween then
 			ActiveScaleTween:Cancel();
 			ActiveScaleTween = nil;
@@ -4129,24 +4152,25 @@ function Library:CreateWindow(...)
 			Library.OpenedFrames[Frame] = nil;
 		end;
 
-		local FadeTime = math.clamp(tonumber(Config.MenuFadeTime) or 0.12, 0.06, 0.16);
+		local FadeTime = math.clamp(tonumber(Config.MenuFadeTime) or 0.14, 0.08, 0.22);
 		Library:SetMenuOpenState(Toggled, FadeTime);
 
 		if Toggled then
+			WindowScale.Scale = 0.96;
 			Outer.Visible = true;
-			WindowScale.Scale = 0.975;
 			showCustomCursor();
-			ActiveScaleTween = TweenService:Create(WindowScale, GetTweenInfo(FadeTime, Enum.EasingStyle.Cubic, Enum.EasingDirection.Out), {
+			ActiveScaleTween = TweenService:Create(WindowScale, OpenScaleInfo, {
 				Scale = 1;
 			});
 			ActiveScaleTween:Play();
 		else
 			hideCustomCursor();
-			ActiveScaleTween = TweenService:Create(WindowScale, GetTweenInfo(FadeTime * 0.75, Enum.EasingStyle.Cubic, Enum.EasingDirection.In), {
-				Scale = 0.975;
+			ActiveScaleTween = TweenService:Create(WindowScale, CloseScaleInfo, {
+				Scale = 0.96;
 			});
 			ActiveScaleTween:Play();
-			ActiveScaleTween.Completed:Connect(function(state)
+			ActiveCloseConn = ActiveScaleTween.Completed:Connect(function(state)
+				ActiveCloseConn = nil;
 				if state == Enum.PlaybackState.Completed and ToggleToken == Token and not Toggled then
 					Outer.Visible = false;
 					WindowScale.Scale = 1;
