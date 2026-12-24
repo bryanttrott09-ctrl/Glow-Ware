@@ -1,3 +1,6 @@
+--!native
+--!optimize 2
+-- Glow-Ware UI Library (Slate Graphite + Snowfall + Exact ResizeSuite + CustomCursorGui Arrow + Fixed Dropdowns + Hover-Guarded Toggles + Rivals Label + Animated Controls)
 local InputService = game:GetService('UserInputService');
 local TextService = game:GetService('TextService');
 local GuiService = game:GetService('GuiService');
@@ -542,7 +545,7 @@ function Library:UpdateColorsUsingRegistry()
 	end;
 end;
 
--- < CustomCursorGui Integration >
+-- < CustomCursorGui Integration (Replaces default cursor ONLY while UI is open) >
 local ARROW_ASSET = 'rbxassetid://4292970642';
 
 local CursorGui = Instance.new('ScreenGui');
@@ -593,32 +596,44 @@ local function disconnectCursorAll()
 	table.clear(cursorConnections);
 end;
 
+local function forceSystemCursorHidden()
+	if cursorShowing and Library.MenuOpen and InputService.MouseIconEnabled then
+		InputService.MouseIconEnabled = false;
+	end;
+end;
+
 local function showCustomCursor()
-	if cursorShowing then return; end;
+	if not Library.MenuOpen then return; end;
+
+	if cursorShowing then
+		placeCursor(getPointerLocation());
+		forceSystemCursorHidden();
+		return;
+	end;
+
 	cursorShowing = true;
 	previousIconEnabled = InputService.MouseIconEnabled;
 
 	CursorOutline.Visible = true;
 	CursorArrow.Visible = true;
 	placeCursor(getPointerLocation());
+	forceSystemCursorHidden();
 
-	table.insert(cursorConnections, InputService.InputChanged:Connect(function(input)
-		if input.UserInputType == Enum.UserInputType.MouseMovement then
-			placeCursor(Vector2.new(input.Position.X, input.Position.Y));
-		end;
+	table.insert(cursorConnections, RenderStepped:Connect(function()
+		if not cursorShowing or not Library.MenuOpen then return; end;
+		placeCursor(getPointerLocation());
+		forceSystemCursorHidden();
 	end));
 
-	InputService.MouseIconEnabled = false;
-
-	table.insert(cursorConnections, InputService:GetPropertyChangedSignal('MouseIconEnabled'):Connect(function()
-		if cursorShowing and InputService.MouseIconEnabled then
-			InputService.MouseIconEnabled = false;
-		end;
-	end));
+	table.insert(cursorConnections, InputService:GetPropertyChangedSignal('MouseIconEnabled'):Connect(forceSystemCursorHidden));
 end;
 
 local function hideCustomCursor()
-	if not cursorShowing then return; end;
+	if not cursorShowing then
+		InputService.MouseIconEnabled = previousIconEnabled;
+		return;
+	end;
+
 	cursorShowing = false;
 	disconnectCursorAll();
 
@@ -632,7 +647,11 @@ CursorGui.Destroying:Connect(function()
 end);
 
 Library.Cursor = {
-	Show = showCustomCursor;
+	Show = function()
+		if Library.MenuOpen then
+			showCustomCursor();
+		end;
+	end;
 	Hide = hideCustomCursor;
 	Gui = CursorGui;
 };
@@ -4154,17 +4173,11 @@ function Library:CreateWindow(...)
 		ModalElement.Modal = Toggled;
 		Library:SetMenuOpenState(Toggled, FadeTime);
 
-		if not Toggled then
-			for Frame, _ in next, Library.OpenedFrames do
-				if Frame and Frame.Parent then Frame.Visible = false; end;
-			end;
-			table.clear(Library.OpenedFrames);
-			hideCustomCursor();
-		end;
-
 		if Toggled then
 			Outer.Visible = true;
 			showCustomCursor();
+		else
+			hideCustomCursor();
 		end;
 
 		for _, Desc in next, Outer:GetDescendants() do
@@ -4198,8 +4211,13 @@ function Library:CreateWindow(...)
 
 		task.wait(FadeTime);
 		Outer.Visible = Toggled;
+		if Toggled then
+			showCustomCursor();
+			Library:NotifyResize();
+		else
+			hideCustomCursor();
+		end;
 		Fading = false;
-		if Toggled then Library:NotifyResize(); end;
 	end;
 
 	Library:GiveSignal(InputService.InputBegan:Connect(function(Input, Processed)
