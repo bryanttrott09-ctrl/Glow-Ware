@@ -2617,7 +2617,7 @@ do
 		return DualSlider;
 	end;
 
-	-- < Fixed Animated Dropdown + Multi-Dropdown >
+	-- < Restored Dropdown + Multi-Dropdown (Visible Values + Click-Outside Guard) >
 	function Funcs:AddDropdown(Idx, Info)
 		if Info.SpecialType == 'Player' then
 			Info.Values = GetPlayersString();
@@ -2709,7 +2709,6 @@ do
 		local TargetListHeight = MAX_DROPDOWN_ITEMS * 21 + 2;
 		local IsOpen = false;
 		local OpenedAt = 0;
-		local CloseToken = 0;
 
 		local ListOuter = Library:Create('Frame', {
 			Name = 'DropdownList';
@@ -2727,24 +2726,32 @@ do
 			local Inset = GetGuiInsetOffset();
 			ListOuter.Position = UDim2.fromOffset(
 				DropdownOuter.AbsolutePosition.X - Inset.X,
-				DropdownOuter.AbsolutePosition.Y + DropdownOuter.Size.Y.Offset + 2 - Inset.Y
+				DropdownOuter.AbsolutePosition.Y + DropdownOuter.AbsoluteSize.Y + 2 - Inset.Y
 			);
+		end;
+
+		local function GetDropdownWidth()
+			local w = DropdownOuter.AbsoluteSize.X;
+			if w <= 0 then
+				w = math.max(120, Container.AbsoluteSize.X - 4);
+			end;
+			return w;
 		end;
 
 		local function RecalculateListSize(YSize)
 			TargetListHeight = YSize or (MAX_DROPDOWN_ITEMS * 21 + 2);
 			if IsOpen then
-				Tween(ListOuter, 0.14, { Size = UDim2.fromOffset(DropdownOuter.AbsoluteSize.X, TargetListHeight) }, Enum.EasingStyle.Quint);
-			else
-				ListOuter.Size = UDim2.fromOffset(DropdownOuter.AbsoluteSize.X, 0);
+				ListOuter.Size = UDim2.fromOffset(GetDropdownWidth(), TargetListHeight);
 			end;
 		end;
 
 		RecalculateListPosition();
-		RecalculateListSize();
 		DropdownOuter:GetPropertyChangedSignal('AbsolutePosition'):Connect(RecalculateListPosition);
 		DropdownOuter:GetPropertyChangedSignal('AbsoluteSize'):Connect(function()
-			RecalculateListSize(TargetListHeight);
+			if IsOpen then
+				RecalculateListPosition();
+				RecalculateListSize(TargetListHeight);
+			end;
 		end);
 
 		local ListInner = Library:Create('Frame', {
@@ -2868,19 +2875,19 @@ do
 
 				function Table:UpdateButton()
 					Selected = Info.Multi and Dropdown.Value[Value] or (Dropdown.Value == Value);
-					Tween(ButtonLabel, 0.12, { TextColor3 = Selected and Library.AccentColor or Library.FontColor });
-					Tween(Button, 0.12, { BackgroundColor3 = Selected and Library.ElevatedColor or Library.MainColor });
+					ButtonLabel.TextColor3 = Selected and Library.AccentColor or Library.FontColor;
+					Button.BackgroundColor3 = Selected and Library.ElevatedColor or Library.MainColor;
 					Library.RegistryMap[ButtonLabel].Properties.TextColor3 = Selected and 'AccentColor' or 'FontColor';
 				end;
 
 				Button.MouseEnter:Connect(function()
-					Tween(Button, 0.1, { BackgroundColor3 = Library:GetLighterColor(Library.ElevatedColor, 1.15) });
-					Tween(ButtonLabel, 0.1, { Position = UDim2.new(0, 11, 0, 0) });
+					Button.BackgroundColor3 = Library:GetLighterColor(Library.ElevatedColor, 1.15);
+					ButtonLabel.Position = UDim2.new(0, 11, 0, 0);
 				end);
 
 				Button.MouseLeave:Connect(function()
-					Tween(Button, 0.12, { BackgroundColor3 = Selected and Library.ElevatedColor or Library.MainColor });
-					Tween(ButtonLabel, 0.12, { Position = UDim2.new(0, 8, 0, 0) });
+					Button.BackgroundColor3 = Selected and Library.ElevatedColor or Library.MainColor;
+					ButtonLabel.Position = UDim2.new(0, 8, 0, 0);
 				end);
 
 				Button.MouseButton1Click:Connect(function()
@@ -2929,32 +2936,23 @@ do
 				end;
 			end;
 
-			CloseToken = CloseToken + 1;
 			IsOpen = true;
 			OpenedAt = os.clock();
 			RecalculateListPosition();
-			ListOuter.Size = UDim2.fromOffset(DropdownOuter.AbsoluteSize.X, 0);
+			ListOuter.Size = UDim2.fromOffset(GetDropdownWidth(), TargetListHeight);
 			ListOuter.Visible = true;
 			Library.OpenedFrames[ListOuter] = true;
 			AnimateDropdownButtonState();
-			Tween(DropdownArrow, 0.16, { Rotation = 180 }, Enum.EasingStyle.Quint);
-			Tween(ListOuter, 0.18, { Size = UDim2.fromOffset(DropdownOuter.AbsoluteSize.X, TargetListHeight) }, Enum.EasingStyle.Quint);
+			Tween(DropdownArrow, 0.14, { Rotation = 180 }, Enum.EasingStyle.Quint);
 		end;
 
 		function Dropdown:CloseDropdown()
 			if not IsOpen and not ListOuter.Visible then return; end;
-			CloseToken = CloseToken + 1;
-			local Token = CloseToken;
 			IsOpen = false;
 			Library.OpenedFrames[ListOuter] = nil;
+			ListOuter.Visible = false;
 			AnimateDropdownButtonState();
-			Tween(DropdownArrow, 0.14, { Rotation = 0 }, Enum.EasingStyle.Quint);
-			Tween(ListOuter, 0.14, { Size = UDim2.fromOffset(DropdownOuter.AbsoluteSize.X, 0) }, Enum.EasingStyle.Quint);
-			task.delay(0.14, function()
-				if CloseToken == Token and not IsOpen then
-					ListOuter.Visible = false;
-				end;
-			end);
+			Tween(DropdownArrow, 0.12, { Rotation = 0 }, Enum.EasingStyle.Quint);
 		end;
 
 		function Dropdown:OnChanged(Func) Dropdown.Changed = Func; Func(Dropdown.Value); end;
