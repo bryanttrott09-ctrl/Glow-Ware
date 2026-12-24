@@ -1,6 +1,6 @@
 --!native
 --!optimize 2
--- Glow-Ware UI Library (Slate Graphite + Snowfall + Exact ResizeSuite + CustomCursorGui Arrow + Fixed Dropdowns + Hover-Guarded Toggles + Rivals Label + Animated Controls + Smooth CanvasGroup Toggle)
+-- Glow-Ware UI Library (Slate Graphite + Snowfall + Exact ResizeSuite + CustomCursorGui Arrow + Fixed Dropdowns + Hover-Guarded Toggles + Rivals Label + Animated Controls + Zero-Lag Toggle)
 local InputService = game:GetService('UserInputService');
 local TextService = game:GetService('TextService');
 local GuiService = game:GetService('GuiService');
@@ -68,7 +68,7 @@ local Library = {
 
 local TweenInfoCache = {};
 local function GetTweenInfo(Time, Style, Direction)
-	local t = Time or 0.14;
+	local t = Time or 0.12;
 	local s = Style or Enum.EasingStyle.Quad;
 	local d = Direction or Enum.EasingDirection.Out;
 	local key = tostring(t) .. '_' .. tostring(s.Value) .. '_' .. tostring(d.Value);
@@ -180,23 +180,13 @@ function Library:GiveSignal(Signal)
 end;
 
 function Library:SafeCallback(f, ...)
-	if (not f) then
-		return;
-	end;
-
-	if not Library.NotifyOnError then
-		return f(...);
-	end;
+	if (not f) then return; end;
+	if not Library.NotifyOnError then return f(...); end;
 
 	local success, event = pcall(f, ...);
-
 	if not success then
 		local _, i = event:find(":%d+: ");
-
-		if not i then
-			return Library:Notify(event);
-		end;
-
+		if not i then return Library:Notify(event); end;
 		return Library:Notify(event:sub(i + 1), 3);
 	end;
 end;
@@ -209,15 +199,12 @@ end;
 
 function Library:Create(Class, Properties)
 	local _Instance = Class;
-
 	if type(Class) == 'string' then
 		_Instance = Instance.new(Class);
 	end;
-
 	for Property, Value in next, Properties do
 		_Instance[Property] = Value;
 	end;
-
 	return _Instance;
 end;
 
@@ -242,7 +229,6 @@ end;
 
 function Library:ApplyTextStroke(Inst)
 	Inst.TextStrokeTransparency = 1;
-
 	Library:Create('UIStroke', {
 		Color = Color3.new(0, 0, 0);
 		Thickness = 1;
@@ -260,13 +246,8 @@ function Library:CreateLabel(Properties, IsHud)
 		TextSize = 15;
 		TextStrokeTransparency = 0;
 	});
-
 	Library:ApplyTextStroke(_Instance);
-
-	Library:AddToRegistry(_Instance, {
-		TextColor3 = 'FontColor';
-	}, IsHud);
-
+	Library:AddToRegistry(_Instance, { TextColor3 = 'FontColor'; }, IsHud);
 	return Library:Create(_Instance, Properties);
 end;
 
@@ -286,31 +267,20 @@ end;
 function Library:IsMouseOverFrame(Frame)
 	if not Frame or not Frame.Visible then return false; end;
 	local AbsPos, AbsSize = Frame.AbsolutePosition, Frame.AbsoluteSize;
-	if Mouse.X >= AbsPos.X and Mouse.X <= AbsPos.X + AbsSize.X
-		and Mouse.Y >= AbsPos.Y and Mouse.Y <= AbsPos.Y + AbsSize.Y then
-		return true;
-	end;
-	return false;
+	return Mouse.X >= AbsPos.X and Mouse.X <= AbsPos.X + AbsSize.X
+		and Mouse.Y >= AbsPos.Y and Mouse.Y <= AbsPos.Y + AbsSize.Y;
 end;
 
 function Library:IsMouseOverColorPicker(ToggleObj)
 	if ToggleObj and ToggleObj.ColorPickers then
 		for _, Picker in next, ToggleObj.ColorPickers do
-			if Picker.DisplayFrame and Library:IsMouseOverFrame(Picker.DisplayFrame) then
-				return true;
-			end;
-			if Picker.PickerFrame and Picker.PickerFrame.Visible and Library:IsMouseOverFrame(Picker.PickerFrame) then
-				return true;
-			end;
+			if Picker.DisplayFrame and Library:IsMouseOverFrame(Picker.DisplayFrame) then return true; end;
+			if Picker.PickerFrame and Picker.PickerFrame.Visible and Library:IsMouseOverFrame(Picker.PickerFrame) then return true; end;
 		end;
 	end;
-
 	for Frame, Active in next, Library.ColorPickerFrames do
-		if Active and Frame and Frame.Parent and Frame.Visible and Library:IsMouseOverFrame(Frame) then
-			return true;
-		end;
+		if Active and Frame and Frame.Parent and Frame.Visible and Library:IsMouseOverFrame(Frame) then return true; end;
 	end;
-
 	return false;
 end;
 
@@ -322,7 +292,7 @@ end;
 
 function Library:NotifyResize()
 	for _, Cb in next, Library.ResizeCallbacks do
-		pcall(Cb);
+		task.defer(Cb);
 	end;
 end;
 
@@ -339,7 +309,6 @@ end;
 
 -- < Exact ResizeSuite >
 local ResizeSuite = {};
-
 local Pointer = {
 	pressed = function(input)
 		return input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch;
@@ -369,10 +338,7 @@ local function defaultFollowOutline(kit, target, layer, input, onBegin, onEnd, o
 	stroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border;
 	stroke.Parent = outline;
 
-	kit.theme:bind(stroke, function()
-		stroke.Color = kit.theme.colors.accent;
-	end);
-
+	kit.theme:bind(stroke, function() stroke.Color = kit.theme.colors.accent; end);
 	if onBegin then onBegin(); end;
 
 	local changedConn, endedConn;
@@ -419,15 +385,11 @@ function ResizeSuite.attachDragResize(kit, target, minimum, layer, pointer, foll
 	corner.CornerRadius = UDim.new(0.5, 0);
 	corner.Parent = grip;
 
-	kit.theme:bind(grip, function()
-		grip.BackgroundColor3 = kit.theme.colors.accent;
-	end);
-
+	kit.theme:bind(grip, function() grip.BackgroundColor3 = kit.theme.colors.accent; end);
 	grip.Parent = region;
 
 	kit.scope:connect(grip.InputBegan, function(input)
 		if not ptr.pressed(input) then return; end;
-
 		local bottomRight = target.AbsolutePosition + target.AbsoluteSize;
 		local offset = Vector2.new(input.Position.X, input.Position.Y) - bottomRight;
 
@@ -437,10 +399,7 @@ function ResizeSuite.attachDragResize(kit, target, minimum, layer, pointer, foll
 			grip.BackgroundTransparency = 0.5;
 		end, function(outline, point)
 			local size = point - offset - target.AbsolutePosition;
-			outline.Size = UDim2.fromOffset(
-				math.max(size.X, minimum.X),
-				math.max(size.Y, minimum.Y)
-			);
+			outline.Size = UDim2.fromOffset(math.max(size.X, minimum.X), math.max(size.Y, minimum.Y));
 		end, function(outline)
 			target.Size = outline.Size;
 			if onCommitExtra then onCommitExtra(outline); end;
@@ -477,9 +436,7 @@ end;
 
 function ResizeSuite.fitKeybindList(list, widestEntryWidth, visibleCount, MIN_WIDTH, ENTRY_HEIGHT, HEADER_HEIGHT)
 	if not list or not list.outer then return; end;
-	local width = math.max(widestEntryWidth + 10, MIN_WIDTH);
-	local height = visibleCount * ENTRY_HEIGHT + HEADER_HEIGHT;
-	list.outer.Size = UDim2.fromOffset(width, height);
+	list.outer.Size = UDim2.fromOffset(math.max(widestEntryWidth + 10, MIN_WIDTH), visibleCount * ENTRY_HEIGHT + HEADER_HEIGHT);
 end;
 
 function ResizeSuite.fitDropdown(outer, list, scroller, count, SHOWN, ITEM)
@@ -488,8 +445,7 @@ function ResizeSuite.fitDropdown(outer, list, scroller, count, SHOWN, ITEM)
 end;
 
 function ResizeSuite.fitContextMenu(frame, menu, maxTextBoundsX, MIN_WIDTH)
-	local width = math.max(maxTextBoundsX, MIN_WIDTH);
-	frame.Size = UDim2.fromOffset(width + 8, menu.layout.AbsoluteContentSize.Y + 4);
+	frame.Size = UDim2.fromOffset(math.max(maxTextBoundsX, MIN_WIDTH) + 8, menu.layout.AbsoluteContentSize.Y + 4);
 end;
 
 function ResizeSuite.fitTooltip(KitObj, label, frame, text, TEXT_SIZE, PADDING_X, PADDING_Y)
@@ -499,8 +455,7 @@ function ResizeSuite.fitTooltip(KitObj, label, frame, text, TEXT_SIZE, PADDING_X
 end;
 
 function ResizeSuite.tweenNotificationSize(TweenSvc, outer, bounds, height, show, tweenInfo)
-	local width = bounds.X + 12;
-	local targetSize = show and UDim2.fromOffset(width, height) or UDim2.fromOffset(0, height);
+	local targetSize = show and UDim2.fromOffset(bounds.X + 12, height) or UDim2.fromOffset(0, height);
 	local tween = TweenSvc:Create(outer, tweenInfo, { Size = targetSize });
 	tween:Play();
 	return tween;
@@ -554,7 +509,7 @@ function Library:UpdateColorsUsingRegistry()
 	end;
 end;
 
--- < CustomCursorGui Integration (Replaces default cursor ONLY while UI is open, exact position) >
+-- < CustomCursorGui: Single-Connection Zero-Churn Cursor >
 local ARROW_ASSET = 'rbxassetid://4292970642';
 local CURSOR_HOTSPOT_OFFSET = Vector2.new(0, 0);
 
@@ -592,32 +547,22 @@ end;
 
 local CursorOutline = makeArrow(19, 99, Color3.new(0, 0, 0), 'CustomCursorOutline');
 local CursorArrow = makeArrow(17, 100, Library.AccentColor, 'CustomCursorArrow');
-
 Library:AddToRegistry(CursorArrow, { ImageColor3 = 'AccentColor'; });
 
 local cursorShowing = false;
 local previousIconEnabled = InputService.MouseIconEnabled;
-local cursorConnections = {};
+local lastCursorPos = Vector2.new(-1, -1);
 
 local function placeCursor(point)
+	local rx = math.round(point.X + CURSOR_HOTSPOT_OFFSET.X);
+	local ry = math.round(point.Y + CURSOR_HOTSPOT_OFFSET.Y);
+	if rx == lastCursorPos.X and ry == lastCursorPos.Y then return; end;
+	lastCursorPos = Vector2.new(rx, ry);
+
 	local halfArrow = CursorArrow.Size.X.Offset * 0.5;
 	local halfOutline = CursorOutline.Size.X.Offset * 0.5;
-
-	CursorArrow.Position = UDim2.fromOffset(
-		math.round(point.X + halfArrow + CURSOR_HOTSPOT_OFFSET.X),
-		math.round(point.Y + halfArrow + CURSOR_HOTSPOT_OFFSET.Y)
-	);
-	CursorOutline.Position = UDim2.fromOffset(
-		math.round(point.X + halfOutline + CURSOR_HOTSPOT_OFFSET.X),
-		math.round(point.Y + halfOutline + CURSOR_HOTSPOT_OFFSET.Y)
-	);
-end;
-
-local function disconnectCursorAll()
-	for _, conn in ipairs(cursorConnections) do
-		conn:Disconnect();
-	end;
-	table.clear(cursorConnections);
+	CursorArrow.Position = UDim2.fromOffset(rx + halfArrow, ry + halfArrow);
+	CursorOutline.Position = UDim2.fromOffset(rx + halfOutline, ry + halfOutline);
 end;
 
 local function forceSystemCursorHidden()
@@ -626,56 +571,44 @@ local function forceSystemCursorHidden()
 	end;
 end;
 
-local function showCustomCursor()
-	if not Library.MenuOpen then return; end;
+table.insert(Library.Signals, InputService:GetPropertyChangedSignal('MouseIconEnabled'):Connect(forceSystemCursorHidden));
 
-	if cursorShowing then
-		placeCursor(getPointerLocation());
-		forceSystemCursorHidden();
-		return;
-	end;
-
-	cursorShowing = true;
-	previousIconEnabled = InputService.MouseIconEnabled;
-
-	CursorOutline.Visible = true;
-	CursorArrow.Visible = true;
+table.insert(Library.Signals, RenderStepped:Connect(function()
+	if not cursorShowing or not Library.MenuOpen then return; end;
 	placeCursor(getPointerLocation());
 	forceSystemCursorHidden();
+end));
 
-	table.insert(cursorConnections, RenderStepped:Connect(function()
-		if not cursorShowing or not Library.MenuOpen then return; end;
-		placeCursor(getPointerLocation());
-		forceSystemCursorHidden();
-	end));
-
-	table.insert(cursorConnections, InputService:GetPropertyChangedSignal('MouseIconEnabled'):Connect(forceSystemCursorHidden));
+local function showCustomCursor()
+	if not Library.MenuOpen then return; end;
+	if not cursorShowing then
+		cursorShowing = true;
+		previousIconEnabled = InputService.MouseIconEnabled;
+		CursorOutline.Visible = true;
+		CursorArrow.Visible = true;
+	end;
+	lastCursorPos = Vector2.new(-1, -1);
+	placeCursor(getPointerLocation());
+	forceSystemCursorHidden();
 end;
 
 local function hideCustomCursor()
 	if not cursorShowing then
-		InputService.MouseIconEnabled = previousIconEnabled;
+		if InputService.MouseIconEnabled ~= previousIconEnabled then
+			InputService.MouseIconEnabled = previousIconEnabled;
+		end;
 		return;
 	end;
-
 	cursorShowing = false;
-	disconnectCursorAll();
-
 	CursorOutline.Visible = false;
 	CursorArrow.Visible = false;
 	InputService.MouseIconEnabled = previousIconEnabled;
 end;
 
-CursorGui.Destroying:Connect(function()
-	hideCustomCursor();
-end);
+CursorGui.Destroying:Connect(hideCustomCursor);
 
 Library.Cursor = {
-	Show = function()
-		if Library.MenuOpen then
-			showCustomCursor();
-		end;
-	end;
+	Show = function() if Library.MenuOpen then showCustomCursor(); end; end;
 	Hide = hideCustomCursor;
 	Gui = CursorGui;
 };
@@ -688,10 +621,7 @@ function Library:MakeWireframeDraggable(Target, Cutoff, IsWindow)
 		if Input.UserInputType == Enum.UserInputType.MouseButton1 or Input.UserInputType == Enum.UserInputType.Touch then
 			local StartPos = Target.Position;
 			local DragStart = Input.Position;
-
-			if (DragStart.Y - Target.AbsolutePosition.Y) > (Cutoff or 40) then
-				return;
-			end;
+			if (DragStart.Y - Target.AbsolutePosition.Y) > (Cutoff or 40) then return; end;
 
 			local Wireframe = nil;
 			local ChangedConn, EndedConn;
@@ -710,26 +640,20 @@ function Library:MakeWireframeDraggable(Target, Cutoff, IsWindow)
 					ZIndex = 100000;
 					Parent = Library.ScreenGui;
 				});
-
 				Library:ApplyCorner(Wireframe, 3);
-
 				local Stroke = Library:Create('UIStroke', {
 					Color = Library.AccentColor;
 					Thickness = 1.25;
 					ApplyStrokeMode = Enum.ApplyStrokeMode.Border;
 					Parent = Wireframe;
 				});
-
 				Library:AddToRegistry(Stroke, { Color = 'AccentColor'; });
 			end;
 
 			ChangedConn = InputService.InputChanged:Connect(function(Change)
 				if Change.UserInputType == Enum.UserInputType.MouseMovement or Change == Input then
 					local Delta = Change.Position - DragStart;
-					local NextPos = UDim2.new(
-						StartPos.X.Scale, StartPos.X.Offset + Delta.X,
-						StartPos.Y.Scale, StartPos.Y.Offset + Delta.Y
-					);
+					local NextPos = UDim2.new(StartPos.X.Scale, StartPos.X.Offset + Delta.X, StartPos.Y.Scale, StartPos.Y.Offset + Delta.Y);
 					if IsWindow and Library.WireframeDrag and Wireframe then
 						Wireframe.Position = NextPos;
 					else
@@ -742,11 +666,9 @@ function Library:MakeWireframeDraggable(Target, Cutoff, IsWindow)
 				if EndInput == Input or EndInput.UserInputType == Enum.UserInputType.Touch then
 					if ChangedConn then ChangedConn:Disconnect(); end;
 					if EndedConn then EndedConn:Disconnect(); end;
-
 					if IsWindow and Library.WireframeDrag and Wireframe then
 						Target.Position = Wireframe.Position;
 						Wireframe:Destroy();
-						Wireframe = nil;
 					end;
 				end;
 			end);
@@ -767,7 +689,6 @@ function Library:AddToolTip(InfoStr, HoverInstance)
 		Parent = Library.ScreenGui;
 		Visible = false;
 	});
-
 	Library:ApplyCorner(Tooltip, 3);
 	Library:ApplyBorder(Tooltip, 'OutlineColor', 1, 0.25);
 
@@ -791,19 +712,16 @@ function Library:AddToolTip(InfoStr, HoverInstance)
 	});
 
 	ResizeSuite.fitTooltip(Kit, Label, Tooltip, InfoStr, 14, 6, 4);
-
 	Library:AddToRegistry(Tooltip, { BackgroundColor3 = 'MainColor'; BorderColor3 = 'OutlineColor'; });
 	Library:AddToRegistry(AccentBar, { BackgroundColor3 = 'AccentColor'; });
 	Library:AddToRegistry(Label, { TextColor3 = 'FontColor'; });
 
 	local IsHovering = false;
-
 	HoverInstance.MouseEnter:Connect(function()
 		if Library:MouseIsOverOpenedFrame() then return; end;
 		IsHovering = true;
 		Tooltip.Position = UDim2.fromOffset(Mouse.X + 15, Mouse.Y + 12);
 		Tooltip.Visible = true;
-
 		task.spawn(function()
 			while IsHovering do
 				RunService.Heartbeat:Wait();
@@ -811,7 +729,6 @@ function Library:AddToolTip(InfoStr, HoverInstance)
 			end;
 		end);
 	end);
-
 	HoverInstance.MouseLeave:Connect(function()
 		IsHovering = false;
 		Tooltip.Visible = false;
@@ -831,7 +748,6 @@ function Library:OnHighlight(HighlightInstance, Target, Properties, PropertiesDe
 			if Reg and Reg.Properties[Property] then Reg.Properties[Property] = ColorIdx; end;
 		end;
 	end);
-
 	HighlightInstance.MouseLeave:Connect(function()
 		local Reg = Library.RegistryMap[Target];
 		for Property, ColorIdx in next, PropertiesDefault do
@@ -872,12 +788,12 @@ local SnowLayer = Library:Create('Frame', {
 });
 
 local BackdropTween = nil;
-local BackdropHideToken = 0;
+local BackdropToken = 0;
 
 local function RefreshBackdropVisibility(FadeTime)
 	local ShouldShow = Library.BackdropEnabled and Library.MenuOpen;
-	BackdropHideToken = BackdropHideToken + 1;
-	local Token = BackdropHideToken;
+	BackdropToken += 1;
+	local Token = BackdropToken;
 
 	if BackdropTween then
 		BackdropTween:Cancel();
@@ -892,13 +808,11 @@ local function RefreshBackdropVisibility(FadeTime)
 			BackgroundTransparency = TargetTransparency;
 		});
 		BackdropTween:Play();
-		if not ShouldShow then
-			task.delay(FadeTime, function()
-				if BackdropHideToken == Token and not (Library.BackdropEnabled and Library.MenuOpen) then
-					BackdropDim.Visible = false;
-				end;
-			end);
-		end;
+		BackdropTween.Completed:Connect(function(state)
+			if state == Enum.PlaybackState.Completed and BackdropToken == Token and not ShouldShow then
+				BackdropDim.Visible = false;
+			end;
+		end);
 	else
 		BackdropDim.BackgroundTransparency = TargetTransparency;
 		BackdropDim.Visible = ShouldShow;
@@ -912,12 +826,12 @@ end;
 
 function Library:SetBackdropEnabled(Enabled)
 	Library.BackdropEnabled = not not Enabled;
-	RefreshBackdropVisibility(0.15);
+	RefreshBackdropVisibility(0.12);
 end;
 
 function Library:SetBackdropTransparency(Value)
 	Library.BackdropTransparency = math.clamp(tonumber(Value) or 0.42, 0, 0.95);
-	RefreshBackdropVisibility(0.15);
+	RefreshBackdropVisibility(0.12);
 end;
 
 local function CreateSnowflake(RandomY)
@@ -937,7 +851,6 @@ local function CreateSnowflake(RandomY)
 		ZIndex = 0;
 		Parent = SnowLayer;
 	});
-
 	Library:ApplyCorner(Flake, SizePx);
 
 	return {
@@ -983,12 +896,12 @@ RebuildSnowflakes(Library.SnowDensity);
 local SnowElapsed = 0;
 table.insert(Library.Signals, RenderStepped:Connect(function(Delta)
 	if not SnowLayer.Visible or #Library.SnowParticles == 0 then return; end;
-	SnowElapsed = SnowElapsed + Delta;
+	SnowElapsed += Delta;
 	local Viewport = workspace.CurrentCamera and workspace.CurrentCamera.ViewportSize or Vector2.new(1920, 1080);
 
 	for i = 1, #Library.SnowParticles do
 		local Flake = Library.SnowParticles[i];
-		Flake.Y = Flake.Y + (Flake.SpeedY * Delta);
+		Flake.Y += Flake.SpeedY * Delta;
 		local Sway = math.sin(SnowElapsed * Flake.DriftFreq + Flake.Phase) * Flake.DriftAmp;
 		local CurrentX = Flake.X + Sway;
 		if Flake.Y > Viewport.Y + 18 then
@@ -3613,7 +3526,7 @@ function Library:CreateWindow(...)
 
 	if type(Config.Title) ~= 'string' then Config.Title = 'No title'; end;
 	if type(Config.TabPadding) ~= 'number' then Config.TabPadding = 4; end;
-	if type(Config.MenuFadeTime) ~= 'number' then Config.MenuFadeTime = 0.16; end;
+	if type(Config.MenuFadeTime) ~= 'number' then Config.MenuFadeTime = 0.12; end;
 	if typeof(Config.Position) ~= 'UDim2' then Config.Position = UDim2.fromOffset(175, 50); end;
 	if typeof(Config.Size) ~= 'UDim2' then Config.Size = UDim2.fromOffset(560, 610); end;
 
@@ -3644,16 +3557,16 @@ function Library:CreateWindow(...)
 	Library:ApplyCorner(Outer, 4);
 	Library:MakeWireframeDraggable(Outer, 30, true);
 
-	local WindowCanvas = Instance.new('CanvasGroup');
-	WindowCanvas.Name = 'WindowCanvas';
-	WindowCanvas.BackgroundTransparency = 1;
-	WindowCanvas.BorderSizePixel = 0;
-	WindowCanvas.Size = UDim2.fromScale(1, 1);
-	WindowCanvas.GroupTransparency = 1;
-	WindowCanvas.Parent = Outer;
+	local WindowRoot = Library:Create('Frame', {
+		Name = 'WindowRoot';
+		BackgroundTransparency = 1;
+		BorderSizePixel = 0;
+		Size = UDim2.fromScale(1, 1);
+		Parent = Outer;
+	});
 
 	local WindowScale = Instance.new('UIScale');
-	WindowScale.Scale = 0.96;
+	WindowScale.Scale = 1;
 	WindowScale.Parent = Outer;
 
 	local Inner = Library:Create('Frame', {
@@ -3664,7 +3577,7 @@ function Library:CreateWindow(...)
 		Position = UDim2.new(0, 1, 0, 1);
 		Size = UDim2.new(1, -2, 1, -2);
 		ZIndex = 2;
-		Parent = WindowCanvas;
+		Parent = WindowRoot;
 	});
 
 	Library:ApplyCorner(Inner, 4);
@@ -4198,54 +4111,45 @@ function Library:CreateWindow(...)
 
 	local Toggled = false;
 	local ToggleToken = 0;
-	local ActiveAlphaTween = nil;
 	local ActiveScaleTween = nil;
 
-	local function CancelToggleTweens()
-		if ActiveAlphaTween then
-			ActiveAlphaTween:Cancel();
-			ActiveAlphaTween = nil;
-		end;
+	function Library:Toggle()
+		ToggleToken += 1;
+		local Token = ToggleToken;
+		Toggled = not Toggled;
+		ModalElement.Modal = Toggled;
+
 		if ActiveScaleTween then
 			ActiveScaleTween:Cancel();
 			ActiveScaleTween = nil;
 		end;
-	end;
 
-	function Library:Toggle()
-		local FadeTime = math.max(tonumber(Config.MenuFadeTime) or 0.16, 0.08);
-		ToggleToken = ToggleToken + 1;
-		local Token = ToggleToken;
+		for Frame, _ in next, Library.OpenedFrames do
+			if Frame and Frame.Parent then Frame.Visible = false; end;
+			Library.OpenedFrames[Frame] = nil;
+		end;
 
-		Toggled = not Toggled;
-		ModalElement.Modal = Toggled;
+		local FadeTime = math.clamp(tonumber(Config.MenuFadeTime) or 0.12, 0.06, 0.16);
 		Library:SetMenuOpenState(Toggled, FadeTime);
-		CancelToggleTweens();
 
 		if Toggled then
 			Outer.Visible = true;
-			WindowCanvas.GroupTransparency = 1;
-			WindowScale.Scale = 0.96;
+			WindowScale.Scale = 0.975;
 			showCustomCursor();
-			Library:NotifyResize();
-
-			local openInfo = GetTweenInfo(FadeTime, Enum.EasingStyle.Quint, Enum.EasingDirection.Out);
-			ActiveAlphaTween = TweenService:Create(WindowCanvas, openInfo, { GroupTransparency = 0 });
-			ActiveScaleTween = TweenService:Create(WindowScale, openInfo, { Scale = 1 });
-			ActiveAlphaTween:Play();
+			ActiveScaleTween = TweenService:Create(WindowScale, GetTweenInfo(FadeTime, Enum.EasingStyle.Cubic, Enum.EasingDirection.Out), {
+				Scale = 1;
+			});
 			ActiveScaleTween:Play();
 		else
 			hideCustomCursor();
-
-			local closeInfo = GetTweenInfo(FadeTime * 0.85, Enum.EasingStyle.Quad, Enum.EasingDirection.In);
-			ActiveAlphaTween = TweenService:Create(WindowCanvas, closeInfo, { GroupTransparency = 1 });
-			ActiveScaleTween = TweenService:Create(WindowScale, closeInfo, { Scale = 0.96 });
-			ActiveAlphaTween:Play();
+			ActiveScaleTween = TweenService:Create(WindowScale, GetTweenInfo(FadeTime * 0.75, Enum.EasingStyle.Cubic, Enum.EasingDirection.In), {
+				Scale = 0.975;
+			});
 			ActiveScaleTween:Play();
-
-			ActiveAlphaTween.Completed:Connect(function(playbackState)
-				if playbackState == Enum.PlaybackState.Completed and ToggleToken == Token and not Toggled then
+			ActiveScaleTween.Completed:Connect(function(state)
+				if state == Enum.PlaybackState.Completed and ToggleToken == Token and not Toggled then
 					Outer.Visible = false;
+					WindowScale.Scale = 1;
 				end;
 			end);
 		end;
@@ -4254,14 +4158,14 @@ function Library:CreateWindow(...)
 	Library:GiveSignal(InputService.InputBegan:Connect(function(Input, Processed)
 		if type(Library.ToggleKeybind) == 'table' and Library.ToggleKeybind.Type == 'KeyPicker' then
 			if Input.UserInputType == Enum.UserInputType.Keyboard and Input.KeyCode.Name == Library.ToggleKeybind.Value then
-				task.spawn(function() Library:Toggle(); end);
+				Library:Toggle();
 			end;
 		elseif Input.KeyCode == Enum.KeyCode.RightControl or (Input.KeyCode == Enum.KeyCode.RightShift and (not Processed)) then
-			task.spawn(function() Library:Toggle(); end);
+			Library:Toggle();
 		end;
 	end));
 
-	if Config.AutoShow then task.spawn(function() Library:Toggle(); end); end;
+	if Config.AutoShow then task.defer(function() Library:Toggle(); end); end;
 
 	Window.Holder = Outer;
 	return Window;
