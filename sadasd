@@ -1,6 +1,6 @@
 --!native
 --!optimize 2
--- Glow-Ware UI Library (Slate Graphite + Snowfall + Exact ResizeSuite + CustomCursorGui Arrow + Fixed Dropdowns + Hover-Guarded Toggles + Rivals Label + Animated Controls + Zero-Lag Toggle)
+-- Glow-Ware UI Library (Slate Graphite + Snowfall + Exact ResizeSuite + CustomCursorGui Arrow + Fixed Dropdowns + Hover-Guarded Toggles + Rivals Label + Animated Controls + Micro-Ease Zero-Lag Toggle)
 local InputService = game:GetService('UserInputService');
 local TextService = game:GetService('TextService');
 local GuiService = game:GetService('GuiService');
@@ -80,8 +80,8 @@ local function GetTweenInfo(Time, Style, Direction)
 	return info;
 end;
 
-local BackdropOpenInfo = TweenInfo.new(0.14, Enum.EasingStyle.Quint, Enum.EasingDirection.Out);
-local BackdropCloseInfo = TweenInfo.new(0.10, Enum.EasingStyle.Quad, Enum.EasingDirection.In);
+local BackdropOpenInfo = TweenInfo.new(0.09, Enum.EasingStyle.Expo, Enum.EasingDirection.Out);
+local BackdropCloseInfo = TweenInfo.new(0.065, Enum.EasingStyle.Quad, Enum.EasingDirection.In);
 
 local function Tween(InstanceObj, Time, Goals, Style, Direction)
 	if not InstanceObj or not InstanceObj.Parent then return nil; end;
@@ -841,12 +841,12 @@ end;
 
 function Library:SetBackdropEnabled(Enabled)
 	Library.BackdropEnabled = not not Enabled;
-	RefreshBackdropVisibility(0.12);
+	RefreshBackdropVisibility(0.08);
 end;
 
 function Library:SetBackdropTransparency(Value)
 	Library.BackdropTransparency = math.clamp(tonumber(Value) or 0.42, 0, 0.95);
-	RefreshBackdropVisibility(0.12);
+	RefreshBackdropVisibility(0.08);
 end;
 
 local function CreateSnowflake(RandomY)
@@ -3541,7 +3541,7 @@ function Library:CreateWindow(...)
 
 	if type(Config.Title) ~= 'string' then Config.Title = 'No title'; end;
 	if type(Config.TabPadding) ~= 'number' then Config.TabPadding = 4; end;
-	if type(Config.MenuFadeTime) ~= 'number' then Config.MenuFadeTime = 0.14; end;
+	if type(Config.MenuFadeTime) ~= 'number' then Config.MenuFadeTime = 0.09; end;
 	if typeof(Config.Position) ~= 'UDim2' then Config.Position = UDim2.fromOffset(175, 50); end;
 	if typeof(Config.Size) ~= 'UDim2' then Config.Size = UDim2.fromOffset(560, 610); end;
 
@@ -4129,8 +4129,8 @@ function Library:CreateWindow(...)
 	local ActiveScaleTween = nil;
 	local ActiveCloseConn = nil;
 
-	local OpenScaleInfo = TweenInfo.new(0.15, Enum.EasingStyle.Quint, Enum.EasingDirection.Out);
-	local CloseScaleInfo = TweenInfo.new(0.10, Enum.EasingStyle.Quad, Enum.EasingDirection.In);
+	local OpenScaleInfo = TweenInfo.new(0.09, Enum.EasingStyle.Expo, Enum.EasingDirection.Out);
+	local CloseScaleInfo = TweenInfo.new(0.065, Enum.EasingStyle.Quad, Enum.EasingDirection.In);
 
 	function Library:Toggle()
 		ToggleToken += 1;
@@ -4152,11 +4152,13 @@ function Library:CreateWindow(...)
 			Library.OpenedFrames[Frame] = nil;
 		end;
 
-		local FadeTime = math.clamp(tonumber(Config.MenuFadeTime) or 0.14, 0.08, 0.22);
+		local FadeTime = math.clamp(tonumber(Config.MenuFadeTime) or 0.09, 0.04, 0.14);
 		Library:SetMenuOpenState(Toggled, FadeTime);
 
 		if Toggled then
-			WindowScale.Scale = 0.96;
+			if WindowScale.Scale >= 0.999 or WindowScale.Scale <= 0.96 then
+				WindowScale.Scale = 0.992;
+			end;
 			Outer.Visible = true;
 			showCustomCursor();
 			ActiveScaleTween = TweenService:Create(WindowScale, OpenScaleInfo, {
@@ -4166,7 +4168,7 @@ function Library:CreateWindow(...)
 		else
 			hideCustomCursor();
 			ActiveScaleTween = TweenService:Create(WindowScale, CloseScaleInfo, {
-				Scale = 0.96;
+				Scale = 0.992;
 			});
 			ActiveScaleTween:Play();
 			ActiveCloseConn = ActiveScaleTween.Completed:Connect(function(state)
