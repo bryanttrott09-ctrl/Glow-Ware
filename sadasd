@@ -449,27 +449,27 @@ end;
 local Kit = {
 	theme = {
 		colors = {
-			accent = Library.AccentColor;
-		};
+			accent = Library.AccentColor,
+		},
 		bind = function(_, inst, fn)
-			fn();
+			fn()
 			Library:AddToRegistry(inst, {
-				BackgroundColor3 = 'AccentColor';
-			});
-		end;
-	};
+				BackgroundColor3 = 'AccentColor',
+			})
+		end,
+	},
 	scope = {
 		connect = function(_, signal, fn)
-			local conn = signal:Connect(fn);
-			Library:GiveSignal(conn);
-			return conn;
-		end;
-	};
+			local conn = signal:Connect(fn)
+			Library:GiveSignal(conn)
+			return conn
+		end,
+	},
 	measure = function(text, textSize)
-		local w, h = Library:GetTextBounds(text, Library.Font, textSize);
-		return Vector2.new(w, h);
-	end;
-};
+		local w, h = Library:GetTextBounds(text, Library.Font, textSize)
+		return Vector2.new(w, h)
+	end,
+}
 
 Library.ResizeSuite = ResizeSuite;
 Library.ResizeKit = Kit;
