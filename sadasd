@@ -1,4 +1,6 @@
--- Glow-Ware UI Library (Slate Graphite + Snowfall + ResizeSuite + Fixed Dropdowns + Hover-Guarded Toggles + Rivals Label + Animated Controls)
+--!native
+--!optimize 2
+-- Glow-Ware UI Library (Slate Graphite + Snowfall + Exact ResizeSuite + CustomCursorGui Arrow + Fixed Dropdowns + Hover-Guarded Toggles + Rivals Label + Animated Controls)
 local InputService = game:GetService('UserInputService');
 local TextService = game:GetService('TextService');
 local GuiService = game:GetService('GuiService');
@@ -20,6 +22,7 @@ ScreenGui.Name = 'GlowWare_SlateSnow_UI';
 ScreenGui.ResetOnSpawn = false;
 ScreenGui.IgnoreGuiInset = true;
 ScreenGui.ZIndexBehavior = Enum.ZIndexBehavior.Global;
+ScreenGui.DisplayOrder = 999999;
 ScreenGui.Parent = CoreGui;
 
 local Toggles = {};
@@ -38,7 +41,7 @@ local Library = {
 	MainColor = Color3.fromRGB(25, 27, 30);
 	BackgroundColor = Color3.fromRGB(17, 18, 20);
 	ElevatedColor = Color3.fromRGB(34, 37, 42);
-	AccentColor = Color3.fromRGB(158, 168, 180);
+	AccentColor = Color3.fromRGB(71, 119, 182);
 	OutlineColor = Color3.fromRGB(58, 62, 69);
 	RiskColor = Color3.fromRGB(224, 96, 96);
 
@@ -242,7 +245,7 @@ function Library:IsMouseOverColorPicker(ToggleObj)
 	return false;
 end;
 
--- < ResizeSuite Integration >
+-- < Exact ResizeSuite (Drag.resize / Gallery / KeybindList / Dropdown / ContextMenu / Tooltip / Notification / FovCircle / Popout) >
 local ResizeSuite = {};
 
 local Pointer = {
@@ -251,37 +254,39 @@ local Pointer = {
 	end;
 };
 
-local function followOutline(target, layer, input, onBegin, onEnd, onStep, onCommit)
-	local outline = Library:Create('Frame', {
-		Name = 'ResizeOutline';
-		Size = target.Size;
-		Position = target.Position;
-		AnchorPoint = target.AnchorPoint;
-		BackgroundColor3 = Library.AccentColor;
-		BackgroundTransparency = 0.94;
-		BorderSizePixel = 0;
-		Active = false;
-		ZIndex = 100000;
-		Parent = layer;
-	});
+local function defaultFollowOutline(kit, target, layer, input, onBegin, onEnd, onStep, onCommit)
+	local outline = Instance.new('Frame');
+	outline.Name = 'ResizeOutline';
+	outline.Size = target.Size;
+	outline.Position = target.Position;
+	outline.AnchorPoint = target.AnchorPoint;
+	outline.BackgroundColor3 = kit.theme.colors.accent;
+	outline.BackgroundTransparency = 0.94;
+	outline.BorderSizePixel = 0;
+	outline.Active = false;
+	outline.ZIndex = 100000;
+	outline.Parent = layer;
 
-	Library:ApplyCorner(outline, 4);
+	local corner = Instance.new('UICorner');
+	corner.CornerRadius = UDim.new(0, 4);
+	corner.Parent = outline;
 
-	local stroke = Library:Create('UIStroke', {
-		Color = Library.AccentColor;
-		Thickness = 1.25;
-		ApplyStrokeMode = Enum.ApplyStrokeMode.Border;
-		Parent = outline;
-	});
-	Library:AddToRegistry(stroke, { Color = 'AccentColor'; });
+	local stroke = Instance.new('UIStroke');
+	stroke.Color = kit.theme.colors.accent;
+	stroke.Thickness = 1.25;
+	stroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border;
+	stroke.Parent = outline;
 
-	if onBegin then pcall(onBegin); end;
+	kit.theme:bind(stroke, function()
+		stroke.Color = kit.theme.colors.accent;
+	end);
+
+	if onBegin then onBegin(); end;
 
 	local changedConn, endedConn;
 	changedConn = InputService.InputChanged:Connect(function(change)
 		if change.UserInputType == Enum.UserInputType.MouseMovement or change == input then
-			local point = Vector2.new(change.Position.X, change.Position.Y);
-			onStep(outline, point);
+			onStep(outline, Vector2.new(change.Position.X, change.Position.Y));
 		end;
 	end);
 
@@ -291,12 +296,16 @@ local function followOutline(target, layer, input, onBegin, onEnd, onStep, onCom
 			if endedConn then endedConn:Disconnect(); end;
 			if onCommit then onCommit(outline); end;
 			if outline and outline.Parent then outline:Destroy(); end;
-			if onEnd then pcall(onEnd); end;
+			if onEnd then onEnd(); end;
 		end;
 	end);
 end;
 
-function ResizeSuite.attachDragResize(target, minimum, layer, onCommitExtra)
+-- 1. Drag-to-Resize Handle (Drag.resize / __ANTIBRAIN_MODULES.aE)
+function ResizeSuite.attachDragResize(kit, target, minimum, layer, pointer, followOutline, onCommitExtra)
+	local ptr = pointer or Pointer;
+	local follow = followOutline or defaultFollowOutline;
+
 	local region = Instance.new('Frame');
 	region.Name = 'ResizeRegion';
 	region.BackgroundTransparency = 1;
@@ -304,7 +313,7 @@ function ResizeSuite.attachDragResize(target, minimum, layer, onCommitExtra)
 	region.ClipsDescendants = true;
 	region.Size = UDim2.fromOffset(25, 25);
 	region.Position = UDim2.new(1, -25, 1, -25);
-	region.ZIndex = 50;
+	region.ZIndex = 1;
 	region.Parent = target;
 
 	local grip = Instance.new('ImageButton');
@@ -313,26 +322,27 @@ function ResizeSuite.attachDragResize(target, minimum, layer, onCommitExtra)
 	grip.BackgroundTransparency = 0.5;
 	grip.BorderSizePixel = 0;
 	grip.Size = UDim2.fromScale(2, 2);
-	grip.ZIndex = 51;
+	grip.ZIndex = 2;
 
 	local corner = Instance.new('UICorner');
 	corner.CornerRadius = UDim.new(0.5, 0);
 	corner.Parent = grip;
 
-	grip.BackgroundColor3 = Library.AccentColor;
-	Library:AddToRegistry(grip, { BackgroundColor3 = 'AccentColor'; });
+	kit.theme:bind(grip, function()
+		grip.BackgroundColor3 = kit.theme.colors.accent;
+	end);
 
 	grip.Parent = region;
 
-	Library:GiveSignal(grip.InputBegan:Connect(function(input)
-		if not Pointer.pressed(input) then
+	kit.scope:connect(grip.InputBegan, function(input)
+		if not ptr.pressed(input) then
 			return;
 		end;
 
 		local bottomRight = target.AbsolutePosition + target.AbsoluteSize;
 		local offset = Vector2.new(input.Position.X, input.Position.Y) - bottomRight;
 
-		followOutline(target, layer, input, function()
+		follow(kit, target, layer, input, function()
 			grip.BackgroundTransparency = 1;
 		end, function()
 			grip.BackgroundTransparency = 0.5;
@@ -344,44 +354,229 @@ function ResizeSuite.attachDragResize(target, minimum, layer, onCommitExtra)
 			);
 		end, function(outline)
 			target.Size = outline.Size;
-			if onCommitExtra then onCommitExtra(); end;
+			if onCommitExtra then onCommitExtra(outline); end;
 		end);
-	end));
+	end);
 
 	return region;
 end;
 
-function ResizeSuite.fitKeybindList(outer, widestEntryWidth, visibleCount, MIN_WIDTH, ENTRY_HEIGHT, HEADER_HEIGHT)
-	local width = math.max(widestEntryWidth + 10, MIN_WIDTH);
-	local height = visibleCount * ENTRY_HEIGHT + HEADER_HEIGHT;
-	outer.Size = UDim2.fromOffset(width, height);
+-- 2. Gallery Grid & Row Auto-Fitting (Gallery.new / __ANTIBRAIN_MODULES.aP)
+function ResizeSuite.bindGalleryResize(scope, scroller, grid, padding, row, outer, config)
+	local rows = config.rows;
+	local columns = config.columns;
+	local MARGIN = config.MARGIN;
+	local BETWEEN = config.BETWEEN;
+	local SLACK = config.SLACK;
+	local GAP = config.GAP;
+
+	local function heightFor(side)
+		return rows * side + (rows - 1) * BETWEEN + 2 * MARGIN;
+	end;
+
+	local function fit()
+		local width = scroller.AbsoluteSize.X;
+		if width <= 0 then
+			return;
+		end;
+
+		local usable = width - 2 * MARGIN - (columns - 1) * BETWEEN;
+		local side = math.max(math.floor((usable - SLACK) / columns), 16);
+		local spare = math.max(usable - side * columns, 0);
+
+		grid.CellSize = UDim2.fromOffset(side, side);
+		padding.PaddingLeft = UDim.new(0, MARGIN + math.floor(spare / 2));
+		padding.PaddingRight = UDim.new(0, MARGIN + math.ceil(spare / 2));
+		row.Size = UDim2.new(1, 0, 0, heightFor(side) + GAP);
+		outer.Size = UDim2.new(1, -4, 0, heightFor(side));
+	end;
+
+	scope:connect(scroller:GetPropertyChangedSignal('AbsoluteSize'), fit);
+	fit();
 end;
 
+-- 3. KeybindList Sizing (__ANTIBRAIN_MODULES.aF)
+function ResizeSuite.fitKeybindList(list, widestEntryWidth, visibleCount, MIN_WIDTH, ENTRY_HEIGHT, HEADER_HEIGHT)
+	local width = math.max(widestEntryWidth + 10, MIN_WIDTH);
+	local height = visibleCount * ENTRY_HEIGHT + HEADER_HEIGHT;
+	list.outer.Size = UDim2.fromOffset(width, height);
+end;
+
+-- 4. Dropdown Sizing (__ANTIBRAIN_MODULES.aO)
 function ResizeSuite.fitDropdown(outer, list, scroller, count, SHOWN, ITEM)
 	list.Size = UDim2.fromOffset(outer.AbsoluteSize.X + 0.5, math.min(count, SHOWN) * ITEM + 1);
 	scroller.CanvasSize = UDim2.fromOffset(0, count * ITEM + 1);
 end;
 
-function ResizeSuite.fitContextMenu(frame, layout, maxTextBoundsX, MIN_WIDTH)
+-- 5. ContextMenu Sizing (__ANTIBRAIN_MODULES.aR)
+function ResizeSuite.fitContextMenu(frame, menu, maxTextBoundsX, MIN_WIDTH)
 	local width = math.max(maxTextBoundsX, MIN_WIDTH);
-	frame.Size = UDim2.fromOffset(width + 8, layout.AbsoluteContentSize.Y + 4);
+	frame.Size = UDim2.fromOffset(width + 8, menu.layout.AbsoluteContentSize.Y + 4);
 end;
 
-function ResizeSuite.fitTooltip(label, frame, text, TEXT_SIZE, PADDING_X, PADDING_Y)
-	local w, h = Library:GetTextBounds(text, Library.Font, TEXT_SIZE);
-	label.Size = UDim2.fromOffset(w, h);
-	frame.Size = UDim2.fromOffset(w + PADDING_X * 2, h + PADDING_Y * 2);
+-- 6. Tooltip Sizing (__ANTIBRAIN_MODULES.aH)
+function ResizeSuite.fitTooltip(Kit, label, frame, text, TEXT_SIZE, PADDING_X, PADDING_Y)
+	local bounds = Kit.measure(text, TEXT_SIZE);
+	label.Size = UDim2.fromOffset(bounds.X, bounds.Y);
+	frame.Size = UDim2.fromOffset(bounds.X + PADDING_X * 2, bounds.Y + PADDING_Y * 2);
 end;
 
-function ResizeSuite.tweenNotificationSize(outer, boundsX, height, show, tweenInfo)
-	local width = boundsX + 12;
+-- 7. Notifications Sizing & Tween (__ANTIBRAIN_MODULES.aK)
+function ResizeSuite.tweenNotificationSize(TweenService, outer, bounds, height, show, tweenInfo)
+	local width = bounds.X + 12;
 	local targetSize = show and UDim2.fromOffset(width, height) or UDim2.fromOffset(0, height);
 	local tween = TweenService:Create(outer, tweenInfo, { Size = targetSize });
 	tween:Play();
 	return tween;
 end;
 
+-- 8. FovCircle Sizing (__ANTIBRAIN_MODULES.t)
+function ResizeSuite.fitFovCircle(main, outline, radius, THICKNESS, OUTLINE_THICKNESS)
+	local diameter = radius * 2 - THICKNESS * 2;
+	main.Size = UDim2.fromOffset(diameter, diameter);
+	outline.Size = UDim2.fromOffset(
+		diameter + OUTLINE_THICKNESS * 2,
+		diameter + OUTLINE_THICKNESS * 2
+	);
+end;
+
+-- 9. Popout / CosmeticChanger Fixed Width (__ANTIBRAIN_MODULES.an)
+function ResizeSuite.openCosmeticPopout(ui)
+	local WIDTH = 669;
+	return ui.popout({ title = 'Cosmetic Changer', width = WIDTH });
+end;
+
+local Kit = {
+	theme = {
+		colors = {
+			get accent()
+				return Library.AccentColor;
+			end;
+		};
+		bind = function(_, inst, fn)
+			fn();
+			Library:AddToRegistry(inst, {
+				BackgroundColor3 = function()
+					fn();
+					return Library.AccentColor;
+				end;
+			});
+		end;
+	};
+	scope = {
+		connect = function(_, signal, fn)
+			local conn = signal:Connect(fn);
+			Library:GiveSignal(conn);
+			return conn;
+		end;
+	};
+	measure = function(text, textSize)
+		local w, h = Library:GetTextBounds(text, Library.Font, textSize);
+		return Vector2.new(w, h);
+	end;
+};
+
 Library.ResizeSuite = ResizeSuite;
+Library.ResizeKit = Kit;
+
+-- < CustomCursorGui Integration (rbxassetid://4292970642, -45 deg, 19px outline + 17px arrow) >
+local ARROW_ASSET = 'rbxassetid://4292970642';
+
+local CursorGui = Instance.new('ScreenGui');
+CursorGui.Name = 'CustomCursorGui';
+CursorGui.ResetOnSpawn = false;
+CursorGui.IgnoreGuiInset = true;
+CursorGui.DisplayOrder = 999999;
+CursorGui.Parent = CoreGui;
+
+local function getPointerLocation()
+	local loc = InputService:GetMouseLocation();
+	local inset = GuiService:GetGuiInset();
+	return Vector2.new(loc.X - inset.X, loc.Y - inset.Y);
+end;
+
+local function makeArrow(size, zIndex, color, name)
+	local label = Instance.new('ImageLabel');
+	label.Name = name;
+	label.BackgroundTransparency = 1;
+	label.Image = ARROW_ASSET;
+	label.ImageColor3 = color;
+	label.Rotation = -45;
+	label.Size = UDim2.fromOffset(size, size);
+	label.ZIndex = zIndex;
+	label.Visible = false;
+	label.Parent = CursorGui;
+	return label;
+end;
+
+local CursorOutline = makeArrow(19, 99, Color3.new(0, 0, 0), 'CustomCursorOutline');
+local CursorArrow = makeArrow(17, 100, Library.AccentColor, 'CustomCursorArrow');
+
+Library:AddToRegistry(CursorArrow, { ImageColor3 = 'AccentColor'; });
+
+local cursorShowing = false;
+local previousIconEnabled = InputService.MouseIconEnabled;
+local cursorConnections = {};
+
+local function placeCursor(point)
+	CursorArrow.Position = UDim2.fromOffset(point.X, point.Y - 1);
+	CursorOutline.Position = UDim2.fromOffset(point.X - 1, point.Y - 2);
+end;
+
+local function disconnectCursorAll()
+	for _, conn in ipairs(cursorConnections) do
+		conn:Disconnect();
+	end;
+	table.clear(cursorConnections);
+end;
+
+local function showCustomCursor()
+	if cursorShowing then
+		return;
+	end;
+	cursorShowing = true;
+	previousIconEnabled = InputService.MouseIconEnabled;
+
+	CursorOutline.Visible = true;
+	CursorArrow.Visible = true;
+	placeCursor(getPointerLocation());
+
+	table.insert(cursorConnections, InputService.InputChanged:Connect(function(input)
+		if input.UserInputType == Enum.UserInputType.MouseMovement then
+			placeCursor(Vector2.new(input.Position.X, input.Position.Y));
+		end;
+	end));
+
+	InputService.MouseIconEnabled = false;
+
+	table.insert(cursorConnections, InputService:GetPropertyChangedSignal('MouseIconEnabled'):Connect(function()
+		if cursorShowing and InputService.MouseIconEnabled then
+			InputService.MouseIconEnabled = false;
+		end;
+	end));
+end;
+
+local function hideCustomCursor()
+	if not cursorShowing then
+		return;
+	end;
+	cursorShowing = false;
+	disconnectCursorAll();
+
+	CursorOutline.Visible = false;
+	CursorArrow.Visible = false;
+	InputService.MouseIconEnabled = previousIconEnabled;
+end;
+
+CursorGui.Destroying:Connect(function()
+	hideCustomCursor();
+end);
+
+Library.Cursor = {
+	Show = showCustomCursor;
+	Hide = hideCustomCursor;
+	Gui = CursorGui;
+};
 
 function Library:MakeWireframeDraggable(Instance, Cutoff, IsWindow)
 	if IsWindow == nil then IsWindow = true; end;
@@ -500,7 +695,7 @@ function Library:AddToolTip(InfoStr, HoverInstance)
 		Parent = Tooltip;
 	});
 
-	ResizeSuite.fitTooltip(Label, Tooltip, InfoStr, 14, 6, 4);
+	ResizeSuite.fitTooltip(Kit, Label, Tooltip, InfoStr, 14, 6, 4);
 
 	Library:AddToRegistry(Tooltip, { BackgroundColor3 = 'MainColor'; BorderColor3 = 'OutlineColor'; });
 	Library:AddToRegistry(AccentBar, { BackgroundColor3 = 'AccentColor'; });
@@ -810,6 +1005,7 @@ end));
 function Library:Unload()
 	Library.MenuOpen = false;
 	RefreshSnowVisibility();
+	hideCustomCursor();
 	for Idx = #Library.Signals, 1, -1 do
 		local Connection = table.remove(Library.Signals, Idx);
 		Connection:Disconnect();
@@ -820,6 +1016,7 @@ function Library:Unload()
 	end;
 	if Library.OnUnload then Library.OnUnload(); end;
 	ScreenGui:Destroy();
+	CursorGui:Destroy();
 end;
 
 function Library:OnUnload(Callback) Library.OnUnload = Callback; end;
@@ -1123,6 +1320,7 @@ do
 				SortOrder = Enum.SortOrder.LayoutOrder;
 				Parent = ContextMenu.Inner;
 			});
+			ContextMenu.layout = Layout;
 
 			Library:Create('UIPadding', {
 				Name = 'Padding';
@@ -1145,7 +1343,7 @@ do
 						maxW = math.max(maxW, label.TextBounds.X);
 					end;
 				end;
-				ResizeSuite.fitContextMenu(ContextMenu.Container, Layout, maxW, 60);
+				ResizeSuite.fitContextMenu(ContextMenu.Container, ContextMenu, maxW, 60);
 			end;
 
 			DisplayFrame:GetPropertyChangedSignal('AbsolutePosition'):Connect(updateMenuPosition);
@@ -1578,7 +1776,7 @@ do
 				end;
 			end;
 
-			ResizeSuite.fitKeybindList(Library.KeybindFrame, widestEntryWidth, visibleCount, 216, 18, 26);
+			ResizeSuite.fitKeybindList({ outer = Library.KeybindFrame }, widestEntryWidth, visibleCount, 216, 18, 26);
 		end;
 
 		function KeyPicker:GetState()
@@ -3452,18 +3650,14 @@ function Library:Notify(Text, Time)
 	Library:AddToRegistry(LeftColor, { BackgroundColor3 = 'AccentColor'; }, true);
 
 	local tweenInfo = TweenInfo.new(0.35, Enum.EasingStyle.Quad, Enum.EasingDirection.Out);
-	ResizeSuite.tweenNotificationSize(NotifyOuter, XSize, YSize, true, tweenInfo);
+	ResizeSuite.tweenNotificationSize(TweenService, NotifyOuter, Vector2.new(XSize, YSize), YSize, true, tweenInfo);
 
 	task.spawn(function()
 		task.wait(Time or 5);
-		ResizeSuite.tweenNotificationSize(NotifyOuter, XSize, YSize, false, tweenInfo);
+		ResizeSuite.tweenNotificationSize(TweenService, NotifyOuter, Vector2.new(XSize, YSize), YSize, false, tweenInfo);
 		task.wait(0.35);
 		NotifyOuter:Destroy();
 	end);
-end;
-
-local function GetCurrentGameName()
-	return 'Rivals';
 end;
 
 function Library:CreateWindow(...)
@@ -3659,7 +3853,7 @@ function Library:CreateWindow(...)
 	Library:ApplyBorder(TabContainer, 'OutlineColor', 1, 0.35);
 	Library:AddToRegistry(TabContainer, { BackgroundColor3 = 'MainColor'; BorderColor3 = 'OutlineColor'; });
 
-	ResizeSuite.attachDragResize(Outer, MinSize, Library.ScreenGui, function()
+	ResizeSuite.attachDragResize(Kit, Outer, MinSize, Library.ScreenGui, Pointer, defaultFollowOutline, function()
 		Library:NotifyResize();
 	end);
 
@@ -4069,41 +4263,12 @@ function Library:CreateWindow(...)
 				end;
 			end;
 			table.clear(Library.OpenedFrames);
+			hideCustomCursor();
 		end;
 
 		if Toggled then
 			Outer.Visible = true;
-
-			task.spawn(function()
-				local State = InputService.MouseIconEnabled;
-				local Cursor = Drawing.new('Triangle');
-				Cursor.Thickness = 1;
-				Cursor.Filled = true;
-				Cursor.Visible = true;
-
-				local CursorOutline = Drawing.new('Triangle');
-				CursorOutline.Thickness = 1;
-				CursorOutline.Filled = false;
-				CursorOutline.Color = Color3.new(0, 0, 0);
-				CursorOutline.Visible = true;
-
-				while Toggled and ScreenGui.Parent do
-					InputService.MouseIconEnabled = false;
-					local mPos = InputService:GetMouseLocation();
-					Cursor.Color = Library.AccentColor;
-					Cursor.PointA = Vector2.new(mPos.X, mPos.Y);
-					Cursor.PointB = Vector2.new(mPos.X + 16, mPos.Y + 6);
-					Cursor.PointC = Vector2.new(mPos.X + 6, mPos.Y + 16);
-					CursorOutline.PointA = Cursor.PointA;
-					CursorOutline.PointB = Cursor.PointB;
-					CursorOutline.PointC = Cursor.PointC;
-					RenderStepped:Wait();
-				end;
-
-				InputService.MouseIconEnabled = State;
-				pcall(function() Cursor:Remove(); end);
-				pcall(function() CursorOutline:Remove(); end);
-			end);
+			showCustomCursor();
 		end;
 
 		for _, Desc in next, Outer:GetDescendants() do
