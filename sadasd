@@ -545,7 +545,7 @@ function Library:UpdateColorsUsingRegistry()
 	end;
 end;
 
--- < CustomCursorGui Integration (Replaces default cursor ONLY while UI is open) >
+-- < CustomCursorGui Integration (Replaces default cursor ONLY while UI is open, exact position) >
 local ARROW_ASSET = 'rbxassetid://4292970642';
 
 local CursorGui = Instance.new('ScreenGui');
@@ -556,9 +556,7 @@ CursorGui.DisplayOrder = 999999;
 CursorGui.Parent = CoreGui;
 
 local function getPointerLocation()
-	local loc = InputService:GetMouseLocation();
-	local inset = GuiService:GetGuiInset();
-	return Vector2.new(loc.X - inset.X, loc.Y - inset.Y);
+	return InputService:GetMouseLocation();
 end;
 
 local function makeArrow(size, zIndex, color, name)
@@ -585,8 +583,10 @@ local previousIconEnabled = InputService.MouseIconEnabled;
 local cursorConnections = {};
 
 local function placeCursor(point)
-	CursorArrow.Position = UDim2.fromOffset(point.X, point.Y - 1);
-	CursorOutline.Position = UDim2.fromOffset(point.X - 1, point.Y - 2);
+	local x = math.round(point.X);
+	local y = math.round(point.Y);
+	CursorArrow.Position = UDim2.fromOffset(x, y);
+	CursorOutline.Position = UDim2.fromOffset(x - 1, y - 1);
 end;
 
 local function disconnectCursorAll()
