@@ -449,17 +449,12 @@ end;
 local Kit = {
 	theme = {
 		colors = {
-			get accent()
-				return Library.AccentColor;
-			end;
+			accent = Library.AccentColor;
 		};
 		bind = function(_, inst, fn)
 			fn();
 			Library:AddToRegistry(inst, {
-				BackgroundColor3 = function()
-					fn();
-					return Library.AccentColor;
-				end;
+				BackgroundColor3 = 'AccentColor';
 			});
 		end;
 	};
@@ -827,6 +822,7 @@ end;
 
 function Library:UpdateColorsUsingRegistry()
 	Library.AccentColorDark = Library:GetDarkerColor(Library.AccentColor);
+	Kit.theme.colors.accent = Library.AccentColor;
 	for _, Object in next, Library.Registry do
 		for Property, ColorIdx in next, Object.Properties do
 			if type(ColorIdx) == 'string' then
