@@ -1,4 +1,4 @@
--- Glow-Ware UI Library (Slate Graphite + Snowfall + ResizeSuite + Fixed Dropdowns + Hover-Guarded Toggles + Rivals Label + Animated Controls)
+-- Glow-Ware UI Library (Slate Graphite + Snowfall + Exact Wireframe + Quarter-Circle Resize + Hover-Guarded Toggles + Rivals Label + Animated Controls)
 local InputService = game:GetService('UserInputService');
 local TextService = game:GetService('TextService');
 local GuiService = game:GetService('GuiService');
@@ -242,147 +242,6 @@ function Library:IsMouseOverColorPicker(ToggleObj)
 	return false;
 end;
 
--- < ResizeSuite Integration >
-local ResizeSuite = {};
-
-local Pointer = {
-	pressed = function(input)
-		return input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch;
-	end;
-};
-
-local function followOutline(target, layer, input, onBegin, onEnd, onStep, onCommit)
-	local outline = Library:Create('Frame', {
-		Name = 'ResizeOutline';
-		Size = target.Size;
-		Position = target.Position;
-		AnchorPoint = target.AnchorPoint;
-		BackgroundColor3 = Library.AccentColor;
-		BackgroundTransparency = 0.94;
-		BorderSizePixel = 0;
-		Active = false;
-		ZIndex = 100000;
-		Parent = layer;
-	});
-
-	Library:ApplyCorner(outline, 4);
-
-	local stroke = Library:Create('UIStroke', {
-		Color = Library.AccentColor;
-		Thickness = 1.25;
-		ApplyStrokeMode = Enum.ApplyStrokeMode.Border;
-		Parent = outline;
-	});
-	Library:AddToRegistry(stroke, { Color = 'AccentColor'; });
-
-	if onBegin then pcall(onBegin); end;
-
-	local changedConn, endedConn;
-	changedConn = InputService.InputChanged:Connect(function(change)
-		if change.UserInputType == Enum.UserInputType.MouseMovement or change == input then
-			local point = Vector2.new(change.Position.X, change.Position.Y);
-			onStep(outline, point);
-		end;
-	end);
-
-	endedConn = InputService.InputEnded:Connect(function(endInput)
-		if endInput == input or endInput.UserInputType == Enum.UserInputType.Touch then
-			if changedConn then changedConn:Disconnect(); end;
-			if endedConn then endedConn:Disconnect(); end;
-			if onCommit then onCommit(outline); end;
-			if outline and outline.Parent then outline:Destroy(); end;
-			if onEnd then pcall(onEnd); end;
-		end;
-	end);
-end;
-
-function ResizeSuite.attachDragResize(target, minimum, layer, onCommitExtra)
-	local region = Instance.new('Frame');
-	region.Name = 'ResizeRegion';
-	region.BackgroundTransparency = 1;
-	region.BorderSizePixel = 0;
-	region.ClipsDescendants = true;
-	region.Size = UDim2.fromOffset(25, 25);
-	region.Position = UDim2.new(1, -25, 1, -25);
-	region.ZIndex = 50;
-	region.Parent = target;
-
-	local grip = Instance.new('ImageButton');
-	grip.Name = 'ResizeGrip';
-	grip.Image = '';
-	grip.BackgroundTransparency = 0.5;
-	grip.BorderSizePixel = 0;
-	grip.Size = UDim2.fromScale(2, 2);
-	grip.ZIndex = 51;
-
-	local corner = Instance.new('UICorner');
-	corner.CornerRadius = UDim.new(0.5, 0);
-	corner.Parent = grip;
-
-	grip.BackgroundColor3 = Library.AccentColor;
-	Library:AddToRegistry(grip, { BackgroundColor3 = 'AccentColor'; });
-
-	grip.Parent = region;
-
-	Library:GiveSignal(grip.InputBegan:Connect(function(input)
-		if not Pointer.pressed(input) then
-			return;
-		end;
-
-		local bottomRight = target.AbsolutePosition + target.AbsoluteSize;
-		local offset = Vector2.new(input.Position.X, input.Position.Y) - bottomRight;
-
-		followOutline(target, layer, input, function()
-			grip.BackgroundTransparency = 1;
-		end, function()
-			grip.BackgroundTransparency = 0.5;
-		end, function(outline, point)
-			local size = point - offset - target.AbsolutePosition;
-			outline.Size = UDim2.fromOffset(
-				math.max(size.X, minimum.X),
-				math.max(size.Y, minimum.Y)
-			);
-		end, function(outline)
-			target.Size = outline.Size;
-			if onCommitExtra then onCommitExtra(); end;
-		end);
-	end));
-
-	return region;
-end;
-
-function ResizeSuite.fitKeybindList(outer, widestEntryWidth, visibleCount, MIN_WIDTH, ENTRY_HEIGHT, HEADER_HEIGHT)
-	local width = math.max(widestEntryWidth + 10, MIN_WIDTH);
-	local height = visibleCount * ENTRY_HEIGHT + HEADER_HEIGHT;
-	outer.Size = UDim2.fromOffset(width, height);
-end;
-
-function ResizeSuite.fitDropdown(outer, list, scroller, count, SHOWN, ITEM)
-	list.Size = UDim2.fromOffset(outer.AbsoluteSize.X + 0.5, math.min(count, SHOWN) * ITEM + 1);
-	scroller.CanvasSize = UDim2.fromOffset(0, count * ITEM + 1);
-end;
-
-function ResizeSuite.fitContextMenu(frame, layout, maxTextBoundsX, MIN_WIDTH)
-	local width = math.max(maxTextBoundsX, MIN_WIDTH);
-	frame.Size = UDim2.fromOffset(width + 8, layout.AbsoluteContentSize.Y + 4);
-end;
-
-function ResizeSuite.fitTooltip(label, frame, text, TEXT_SIZE, PADDING_X, PADDING_Y)
-	local w, h = Library:GetTextBounds(text, Library.Font, TEXT_SIZE);
-	label.Size = UDim2.fromOffset(w, h);
-	frame.Size = UDim2.fromOffset(w + PADDING_X * 2, h + PADDING_Y * 2);
-end;
-
-function ResizeSuite.tweenNotificationSize(outer, boundsX, height, show, tweenInfo)
-	local width = boundsX + 12;
-	local targetSize = show and UDim2.fromOffset(width, height) or UDim2.fromOffset(0, height);
-	local tween = TweenService:Create(outer, tweenInfo, { Size = targetSize });
-	tween:Play();
-	return tween;
-end;
-
-Library.ResizeSuite = ResizeSuite;
-
 function Library:MakeWireframeDraggable(Instance, Cutoff, IsWindow)
 	if IsWindow == nil then IsWindow = true; end;
 	Instance.Active = true;
@@ -469,10 +328,12 @@ function Library:MakeDraggable(Instance, Cutoff, IsWindow)
 end;
 
 function Library:AddToolTip(InfoStr, HoverInstance)
+	local X, Y = Library:GetTextBounds(InfoStr, Library.Font, 14);
+
 	local Tooltip = Library:Create('Frame', {
 		BackgroundColor3 = Library.MainColor;
 		BorderColor3 = Library.OutlineColor;
-		Size = UDim2.fromOffset(60, 24);
+		Size = UDim2.fromOffset(X + 12, Y + 8);
 		ZIndex = 120;
 		Parent = Library.ScreenGui;
 		Visible = false;
@@ -490,8 +351,8 @@ function Library:AddToolTip(InfoStr, HoverInstance)
 	});
 
 	local Label = Library:CreateLabel({
-		Position = UDim2.fromOffset(6, 4);
-		Size = UDim2.fromOffset(48, 16);
+		Position = UDim2.fromOffset(6, 3);
+		Size = UDim2.fromOffset(X, Y);
 		TextSize = 14;
 		Text = InfoStr;
 		TextColor3 = Library.FontColor;
@@ -499,8 +360,6 @@ function Library:AddToolTip(InfoStr, HoverInstance)
 		ZIndex = Tooltip.ZIndex + 1;
 		Parent = Tooltip;
 	});
-
-	ResizeSuite.fitTooltip(Label, Tooltip, InfoStr, 14, 6, 4);
 
 	Library:AddToRegistry(Tooltip, { BackgroundColor3 = 'MainColor'; BorderColor3 = 'OutlineColor'; });
 	Library:AddToRegistry(AccentBar, { BackgroundColor3 = 'AccentColor'; });
@@ -1101,7 +960,7 @@ do
 			ContextMenu.Options = {};
 			ContextMenu.Container = Library:Create('Frame', {
 				BorderColor3 = Color3.new();
-				ZIndex = 220;
+				ZIndex = 14;
 				Visible = false;
 				Parent = ScreenGui;
 			});
@@ -1113,11 +972,11 @@ do
 				BorderColor3 = Library.OutlineColor;
 				BorderMode = Enum.BorderMode.Inset;
 				Size = UDim2.fromScale(1, 1);
-				ZIndex = 221;
+				ZIndex = 15;
 				Parent = ContextMenu.Container;
 			});
 
-			local Layout = Library:Create('UIListLayout', {
+			Library:Create('UIListLayout', {
 				Name = 'Layout';
 				FillDirection = Enum.FillDirection.Vertical;
 				SortOrder = Enum.SortOrder.LayoutOrder;
@@ -1139,17 +998,21 @@ do
 			end;
 
 			local function updateMenuSize()
-				local maxW = 0;
+				local menuWidth = 60;
 				for _, label in next, ContextMenu.Inner:GetChildren() do
 					if label:IsA('TextLabel') then
-						maxW = math.max(maxW, label.TextBounds.X);
+						menuWidth = math.max(menuWidth, label.TextBounds.X);
 					end;
 				end;
-				ResizeSuite.fitContextMenu(ContextMenu.Container, Layout, maxW, 60);
+
+				ContextMenu.Container.Size = UDim2.fromOffset(
+					menuWidth + 10,
+					ContextMenu.Inner.Layout.AbsoluteContentSize.Y + 4
+				);
 			end;
 
 			DisplayFrame:GetPropertyChangedSignal('AbsolutePosition'):Connect(updateMenuPosition);
-			Layout:GetPropertyChangedSignal('AbsoluteContentSize'):Connect(updateMenuSize);
+			ContextMenu.Inner.Layout:GetPropertyChangedSignal('AbsoluteContentSize'):Connect(updateMenuSize);
 
 			task.spawn(updateMenuPosition);
 			task.spawn(updateMenuSize);
@@ -1167,7 +1030,7 @@ do
 					Size = UDim2.new(1, 0, 0, 16);
 					TextSize = 13;
 					Text = Str;
-					ZIndex = 222;
+					ZIndex = 16;
 					Parent = self.Inner;
 					TextXAlignment = Enum.TextXAlignment.Left;
 				});
@@ -1566,19 +1429,19 @@ do
 			ContainerLabel.TextColor3 = State and Library.AccentColor or Library.FontColor;
 			Library.RegistryMap[ContainerLabel].Properties.TextColor3 = State and 'AccentColor' or 'FontColor';
 
-			local visibleCount = 0;
-			local widestEntryWidth = 0;
+			local YSize = 0;
+			local XSize = 0;
 
 			for _, Label in next, Library.KeybindContainer:GetChildren() do
 				if Label:IsA('TextLabel') and Label.Visible then
-					visibleCount = visibleCount + 1;
-					if Label.TextBounds.X > widestEntryWidth then
-						widestEntryWidth = Label.TextBounds.X;
+					YSize = YSize + 18;
+					if Label.TextBounds.X > XSize then
+						XSize = Label.TextBounds.X;
 					end;
 				end;
 			end;
 
-			ResizeSuite.fitKeybindList(Library.KeybindFrame, widestEntryWidth, visibleCount, 216, 18, 26);
+			Library.KeybindFrame.Size = UDim2.new(0, math.max(XSize + 16, 216), 0, YSize + 26);
 		end;
 
 		function KeyPicker:GetState()
@@ -2754,7 +2617,7 @@ do
 		return DualSlider;
 	end;
 
-	-- < Animated Dropdown + Multi-Dropdown (ResizeSuite.fitDropdown + Fixed Selection) >
+	-- < Animated Dropdown + Multi-Dropdown (Fixed Selection & Outside-Click Handling) >
 	function Funcs:AddDropdown(Idx, Info)
 		if Info.SpecialType == 'Player' then
 			Info.Values = GetPlayersString();
@@ -2852,9 +2715,9 @@ do
 		if type(Info.Tooltip) == 'string' then Library:AddToolTip(Info.Tooltip, DropdownOuter); end;
 
 		local MAX_DROPDOWN_ITEMS = 8;
-		local ITEM_HEIGHT = 21;
+		local TargetListHeight = MAX_DROPDOWN_ITEMS * 21 + 2;
 		local IsOpen = false;
-		local CurrentCount = 0;
+		local CloseToken = 0;
 
 		local ListOuter = Library:Create('Frame', {
 			BackgroundColor3 = Color3.new(0, 0, 0);
@@ -2866,6 +2729,31 @@ do
 		});
 
 		Library:ApplyCorner(ListOuter, 3);
+
+		local function RecalculateListPosition()
+			local Inset = GetGuiInsetOffset();
+			ListOuter.Position = UDim2.fromOffset(
+				DropdownOuter.AbsolutePosition.X - Inset.X,
+				DropdownOuter.AbsolutePosition.Y + DropdownOuter.AbsoluteSize.Y + 2 - Inset.Y
+			);
+		end;
+
+		local function RecalculateListSize(YSize)
+			TargetListHeight = YSize or (MAX_DROPDOWN_ITEMS * 21 + 2);
+			if IsOpen then
+				Tween(ListOuter, 0.14, { Size = UDim2.fromOffset(DropdownOuter.AbsoluteSize.X, TargetListHeight) }, Enum.EasingStyle.Quint);
+			else
+				ListOuter.Size = UDim2.fromOffset(DropdownOuter.AbsoluteSize.X, 0);
+			end;
+		end;
+
+		RecalculateListPosition();
+		RecalculateListSize();
+		DropdownOuter:GetPropertyChangedSignal('AbsolutePosition'):Connect(RecalculateListPosition);
+		DropdownOuter:GetPropertyChangedSignal('AbsoluteSize'):Connect(function()
+			RecalculateListPosition();
+			RecalculateListSize(TargetListHeight);
+		end);
 
 		local ListInner = Library:Create('Frame', {
 			BackgroundColor3 = Library.MainColor;
@@ -2901,25 +2789,6 @@ do
 			SortOrder = Enum.SortOrder.LayoutOrder;
 			Parent = Scrolling;
 		});
-
-		local function RecalculateListPosition()
-			local Inset = GetGuiInsetOffset();
-			ListOuter.Position = UDim2.fromOffset(
-				DropdownOuter.AbsolutePosition.X - Inset.X,
-				DropdownOuter.AbsolutePosition.Y + DropdownOuter.Size.Y.Offset + 2 - Inset.Y
-			);
-		end;
-
-		local function ApplyDropdownFit()
-			RecalculateListPosition();
-			ResizeSuite.fitDropdown(DropdownOuter, ListOuter, Scrolling, CurrentCount, MAX_DROPDOWN_ITEMS, ITEM_HEIGHT);
-		end;
-
-		RecalculateListPosition();
-		DropdownOuter:GetPropertyChangedSignal('AbsolutePosition'):Connect(RecalculateListPosition);
-		DropdownOuter:GetPropertyChangedSignal('AbsoluteSize'):Connect(function()
-			if IsOpen then ApplyDropdownFit(); end;
-		end);
 
 		local function AnimateDropdownButtonState()
 			if IsOpen then
@@ -2982,7 +2851,7 @@ do
 					BackgroundColor3 = Library.MainColor;
 					BorderColor3 = Library.OutlineColor;
 					BorderMode = Enum.BorderMode.Middle;
-					Size = UDim2.new(1, -1, 0, ITEM_HEIGHT);
+					Size = UDim2.new(1, -1, 0, 21);
 					Text = '';
 					AutoButtonColor = false;
 					ZIndex = 203;
@@ -3050,8 +2919,9 @@ do
 				Buttons[Button] = Table;
 			end;
 
-			CurrentCount = Count;
-			ApplyDropdownFit();
+			Scrolling.CanvasSize = UDim2.fromOffset(0, (Count * 21) + 1);
+			local Y = math.clamp(Count * 21, 0, MAX_DROPDOWN_ITEMS * 21) + 1;
+			RecalculateListSize(Y);
 		end;
 
 		function Dropdown:SetValues(NewValues)
@@ -3060,21 +2930,31 @@ do
 		end;
 
 		function Dropdown:OpenDropdown()
+			CloseToken = CloseToken + 1;
 			IsOpen = true;
-			ApplyDropdownFit();
+			RecalculateListPosition();
+			ListOuter.Size = UDim2.fromOffset(DropdownOuter.AbsoluteSize.X, 0);
 			ListOuter.Visible = true;
 			Library.OpenedFrames[ListOuter] = true;
 			AnimateDropdownButtonState();
 			Tween(DropdownArrow, 0.16, { Rotation = 180 }, Enum.EasingStyle.Quint);
+			Tween(ListOuter, 0.18, { Size = UDim2.fromOffset(DropdownOuter.AbsoluteSize.X, TargetListHeight) }, Enum.EasingStyle.Quint);
 		end;
 
 		function Dropdown:CloseDropdown()
 			if not IsOpen and not ListOuter.Visible then return; end;
+			CloseToken = CloseToken + 1;
+			local Token = CloseToken;
 			IsOpen = false;
-			ListOuter.Visible = false;
 			Library.OpenedFrames[ListOuter] = nil;
 			AnimateDropdownButtonState();
 			Tween(DropdownArrow, 0.14, { Rotation = 0 }, Enum.EasingStyle.Quint);
+			Tween(ListOuter, 0.14, { Size = UDim2.fromOffset(DropdownOuter.AbsoluteSize.X, 0) }, Enum.EasingStyle.Quint);
+			task.delay(0.14, function()
+				if CloseToken == Token and not IsOpen then
+					ListOuter.Visible = false;
+				end;
+			end);
 		end;
 
 		function Dropdown:OnChanged(Func) Dropdown.Changed = Func; Func(Dropdown.Value); end;
@@ -3451,12 +3331,11 @@ function Library:Notify(Text, Time)
 
 	Library:AddToRegistry(LeftColor, { BackgroundColor3 = 'AccentColor'; }, true);
 
-	local tweenInfo = TweenInfo.new(0.35, Enum.EasingStyle.Quad, Enum.EasingDirection.Out);
-	ResizeSuite.tweenNotificationSize(NotifyOuter, XSize, YSize, true, tweenInfo);
+	pcall(NotifyOuter.TweenSize, NotifyOuter, UDim2.new(0, XSize + 18, 0, YSize), 'Out', 'Quad', 0.35, true);
 
 	task.spawn(function()
 		task.wait(Time or 5);
-		ResizeSuite.tweenNotificationSize(NotifyOuter, XSize, YSize, false, tweenInfo);
+		pcall(NotifyOuter.TweenSize, NotifyOuter, UDim2.new(0, 0, 0, YSize), 'Out', 'Quad', 0.35, true);
 		task.wait(0.35);
 		NotifyOuter:Destroy();
 	end);
@@ -3488,6 +3367,7 @@ function Library:CreateWindow(...)
 	end;
 
 	local MinSize = typeof(Config.MinSize) == 'Vector2' and Config.MinSize or Vector2.new(430, 420);
+	local MaxSize = typeof(Config.MaxSize) == 'Vector2' and Config.MaxSize or Vector2.new(1100, 920);
 
 	if Config.Center then
 		Config.AnchorPoint = Vector2.new(0.5, 0.5);
@@ -3563,9 +3443,10 @@ function Library:CreateWindow(...)
 	Library:RemoveFromRegistry(MapNameLabel);
 	Library:AddToRegistry(MapNameLabel, { TextColor3 = 'AccentColor'; });
 
+	local LockedGameName = 'Rivals';
 	local GuardingText = false;
 
-	local function ApplyLabelText()
+	local function ApplyLabelText(text)
 		GuardingText = true;
 		MapNameLabel.Text = 'Rivals';
 		GuardingText = false;
@@ -3574,23 +3455,24 @@ function Library:CreateWindow(...)
 	MapNameLabel:GetPropertyChangedSignal('Text'):Connect(function()
 		if GuardingText then return; end;
 		if MapNameLabel.Text ~= 'Rivals' then
-			ApplyLabelText();
+			ApplyLabelText('Rivals');
 		end;
 	end);
 
-	function Window:SetGameName()
+	function Window:SetGameName(Name, Lock)
 		Library.GameName = 'Rivals';
-		ApplyLabelText();
+		LockedGameName = 'Rivals';
+		ApplyLabelText('Rivals');
 	end;
 
 	function Library:RefreshGameName()
 		Library.GameName = 'Rivals';
 		if MapNameLabel and MapNameLabel.Parent then
-			Window:SetGameName();
+			Window:SetGameName('Rivals', true);
 		end;
 	end;
 
-	Window:SetGameName();
+	Window:SetGameName('Rivals', true);
 
 	local MainSectionOuter = Library:Create('Frame', {
 		BackgroundColor3 = Library.BackgroundColor;
@@ -3659,8 +3541,131 @@ function Library:CreateWindow(...)
 	Library:ApplyBorder(TabContainer, 'OutlineColor', 1, 0.35);
 	Library:AddToRegistry(TabContainer, { BackgroundColor3 = 'MainColor'; BorderColor3 = 'OutlineColor'; });
 
-	ResizeSuite.attachDragResize(Outer, MinSize, Library.ScreenGui, function()
-		Library:NotifyResize();
+	local ResizeClip = Library:Create('Frame', {
+		Name = 'ResizeHandle';
+		AnchorPoint = Vector2.new(1, 1);
+		BackgroundTransparency = 1;
+		BorderSizePixel = 0;
+		ClipsDescendants = true;
+		Position = UDim2.new(1, 0, 1, 0);
+		Size = UDim2.fromOffset(22, 22);
+		Active = true;
+		ZIndex = 50;
+		Parent = Outer;
+	});
+
+	local ResizeWedge = Library:Create('Frame', {
+		Name = 'ResizeWedge';
+		BackgroundColor3 = Color3.fromRGB(71, 119, 182);
+		BackgroundTransparency = 0.32;
+		BorderSizePixel = 0;
+		Position = UDim2.fromOffset(0, 0);
+		Size = UDim2.fromOffset(44, 44);
+		ZIndex = 51;
+		Parent = ResizeClip;
+	});
+	Library:ApplyCorner(ResizeWedge, 22);
+
+	Library:Create('UIGradient', {
+		Color = ColorSequence.new({
+			ColorSequenceKeypoint.new(0, Color3.fromRGB(255, 255, 255));
+			ColorSequenceKeypoint.new(1, Color3.fromRGB(165, 182, 205));
+		});
+		Rotation = 135;
+		Parent = ResizeWedge;
+	});
+
+	local ResizeStroke = Library:Create('UIStroke', {
+		Color = Library.AccentColor;
+		Thickness = 1;
+		Transparency = 0.45;
+		ApplyStrokeMode = Enum.ApplyStrokeMode.Border;
+		Parent = ResizeWedge;
+	});
+	Library:AddToRegistry(ResizeStroke, { Color = 'AccentColor'; });
+
+	ResizeClip.MouseEnter:Connect(function()
+		TweenService:Create(ResizeWedge, TweenInfo.new(0.12, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
+			BackgroundTransparency = 0.16;
+		}):Play();
+	end);
+
+	ResizeClip.MouseLeave:Connect(function()
+		TweenService:Create(ResizeWedge, TweenInfo.new(0.12, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
+			BackgroundTransparency = 0.32;
+		}):Play();
+	end);
+
+	ResizeClip.InputBegan:Connect(function(Input)
+		if Input.UserInputType ~= Enum.UserInputType.MouseButton1
+			and Input.UserInputType ~= Enum.UserInputType.Touch then
+			return;
+		end;
+
+		local StartSize = Outer.Size;
+		local DragStart = Input.Position;
+		local HasMoved = false;
+		local Wireframe = nil;
+		local ChangedConn, EndedConn;
+
+		ChangedConn = InputService.InputChanged:Connect(function(Change)
+			if Change.UserInputType ~= Enum.UserInputType.MouseMovement and Change ~= Input then
+				return;
+			end;
+
+			local Delta = Change.Position - DragStart;
+			if Delta.Magnitude <= 2 then return; end;
+			HasMoved = true;
+
+			local newW = math.clamp(StartSize.X.Offset + Delta.X, MinSize.X, MaxSize.X);
+			local newH = math.clamp(StartSize.Y.Offset + Delta.Y, MinSize.Y, MaxSize.Y);
+			local newSize = UDim2.fromOffset(newW, newH);
+
+			if Library.WireframeDrag then
+				if not Wireframe then
+					Wireframe = Library:Create('Frame', {
+						Size = Outer.Size;
+						Position = Outer.Position;
+						AnchorPoint = Outer.AnchorPoint;
+						BackgroundColor3 = Library.AccentColor;
+						BackgroundTransparency = 0.94;
+						Active = false;
+						ZIndex = 100000;
+						Parent = Library.ScreenGui;
+					});
+					Library:ApplyCorner(Wireframe, 4);
+					local Stroke = Library:Create('UIStroke', {
+						Color = Library.AccentColor;
+						Thickness = 1.25;
+						ApplyStrokeMode = Enum.ApplyStrokeMode.Border;
+						Parent = Wireframe;
+					});
+					Library:AddToRegistry(Stroke, {
+						Color = 'AccentColor';
+					});
+				end;
+				Wireframe.Size = newSize;
+				Wireframe.Position = Outer.Position;
+			else
+				Outer.Size = newSize;
+				Library:NotifyResize();
+			end;
+		end);
+
+		EndedConn = InputService.InputEnded:Connect(function(EndInput)
+			if EndInput ~= Input and EndInput.UserInputType ~= Enum.UserInputType.Touch then
+				return;
+			end;
+
+			if ChangedConn then ChangedConn:Disconnect(); end;
+			if EndedConn then EndedConn:Disconnect(); end;
+
+			if Library.WireframeDrag and HasMoved and Wireframe then
+				Outer.Size = Wireframe.Size;
+				Wireframe:Destroy();
+				Library:NotifyResize();
+			end;
+		end);
 	end);
 
 	function Window:SetWindowTitle(Title) WindowLabel.Text = Title; end;
