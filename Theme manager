@@ -74,6 +74,7 @@ local ThemeManager = {} do
 	ThemeManager.Folder = 'LinoriaLibSettings'
 	ThemeManager.Library = nil
 	ThemeManager.DefaultRiskColor = Color3.fromHex('ff4646')
+	ThemeManager.RiskListeners = {}
 	ThemeManager.BuiltInThemes = {
 		['Default'] 		= { 1, httpService:JSONDecode('{"FontColor":"ffffff","MainColor":"181818","AccentColor":"717171","BackgroundColor":"141414","OutlineColor":"1f1f1f","RiskColor":"ff4646"}') },
 		['Primordial'] 		= { 1, httpService:JSONDecode('{"FontColor":"ffffff","MainColor":"181818","AccentColor":"d7a6b0","BackgroundColor":"1f1f1f","OutlineColor":"2a2a2a","RiskColor":"ff4d6d"}') },
@@ -89,7 +90,14 @@ local ThemeManager = {} do
 	local THEME_FIELDS = { 'FontColor', 'MainColor', 'AccentColor', 'BackgroundColor', 'OutlineColor', 'RiskColor' }
 	local applyingScheme = false
 	local updateScheduled = false
-	local lastAppliedRiskHex = nil
+
+	function ThemeManager:OnRiskColorChanged(callback)
+		if type(callback) ~= 'function' then return end
+		table.insert(self.RiskListeners, callback)
+		task.defer(function()
+			pcall(callback, self:GetRiskColor())
+		end)
+	end
 
 	function ThemeManager:GetRiskColor()
 		if Options and Options.RiskColor and typeof(Options.RiskColor.Value) == 'Color3' then
@@ -99,6 +107,26 @@ local ThemeManager = {} do
 			return self.Library.RiskColor
 		end
 		return self.DefaultRiskColor
+	end
+
+	function ThemeManager:PushRiskColor(color)
+		local risk = (typeof(color) == 'Color3') and color or self:GetRiskColor()
+		if self.Library then
+			self.Library.RiskColor = risk
+		end
+
+		local saveMgr = (getgenv and getgenv().SaveManager) or SaveManager
+		if saveMgr and type(saveMgr.ApplyRiskColor) == 'function' then
+			pcall(saveMgr.ApplyRiskColor, saveMgr, risk)
+		end
+
+		for i = #self.RiskListeners, 1, -1 do
+			local cb = self.RiskListeners[i]
+			local ok = pcall(cb, risk)
+			if not ok then
+				table.remove(self.RiskListeners, i)
+			end
+		end
 	end
 
 	function ThemeManager:CollectScheme()
@@ -142,15 +170,7 @@ local ThemeManager = {} do
 			end
 		end
 
-		local risk = self:GetRiskColor()
-		local riskHex = risk:ToHex()
-		if riskHex ~= lastAppliedRiskHex then
-			lastAppliedRiskHex = riskHex
-			local saveMgr = (getgenv and getgenv().SaveManager) or SaveManager
-			if saveMgr and type(saveMgr.ApplyRiskColor) == 'function' then
-				pcall(saveMgr.ApplyRiskColor, saveMgr, risk)
-			end
-		end
+		self:PushRiskColor(self:GetRiskColor())
 	end
 
 	function ThemeManager:ThemeUpdate()
@@ -417,8 +437,18 @@ local ThemeManager = {} do
 		end
 
 		for _, field in next, THEME_FIELDS do
-			if Options[field] then
-				Options[field]:OnChanged(UpdateTheme)
+			local opt = Options[field]
+			if opt then
+				if opt.OnChanged then
+					opt:OnChanged(UpdateTheme)
+				end
+				if field == 'RiskColor' and opt.Changed and type(opt.Changed.Connect) == 'function' then
+					opt.Changed:Connect(function(val)
+						if typeof(val) == 'Color3' then
+							self:PushRiskColor(val)
+						end
+					end)
+				end
 			end
 		end
 
@@ -430,9 +460,7 @@ local ThemeManager = {} do
 			if type(saveMgr.SetIgnoreIndexes) == 'function' then
 				pcall(saveMgr.SetIgnoreIndexes, saveMgr, { 'RiskColor', 'ThemeManager_ThemeString' })
 			end
-			if type(saveMgr.ApplyRiskColor) == 'function' then
-				pcall(saveMgr.ApplyRiskColor, saveMgr, self:GetRiskColor())
-			end
+			self:PushRiskColor(self:GetRiskColor())
 		end
 	end
 
