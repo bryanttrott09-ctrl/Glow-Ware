@@ -283,24 +283,6 @@ local SaveManager = {} do
 		return self:ApplyTable(decoded)
 	end
 
-	function SaveManager:Delete(name)
-		if not name or tostring(name):gsub(' ', '') == '' then
-			return false, 'no config file is selected'
-		end
-
-		local file = self.Folder .. '/settings/' .. name .. '.json'
-		if not isfile(file) then
-			return false, 'invalid file'
-		end
-
-		local ok, err = pcall(delfile, file)
-		if not ok then
-			return false, tostring(err)
-		end
-
-		return true
-	end
-
 	function SaveManager:IgnoreThemeSettings()
 		self:SetIgnoreIndexes({
 			'BackgroundColor', 'MainColor', 'AccentColor', 'OutlineColor', 'FontColor',
@@ -374,6 +356,8 @@ local SaveManager = {} do
 		section:AddInput('SaveManager_ConfigName',    { Text = 'Config name' })
 		section:AddDropdown('SaveManager_ConfigList', { Text = 'Config list', Values = self:RefreshConfigList(), AllowNull = true })
 
+		section:AddDivider()
+
 		section:AddButton('Create config', function()
 			local name = Options.SaveManager_ConfigName.Value
 
@@ -401,72 +385,7 @@ local SaveManager = {} do
 			self.Library:Notify(string.format('Loaded config %q', name))
 		end)
 
-		local function bindConfirmButton(buttonObj, defaultText, confirmText, onConfirmed)
-			local armed = false
-			local token = 0
-			local labels = {}
-
-			local function collectLabels()
-				labels = {}
-				if type(buttonObj) == 'table' then
-					local direct = buttonObj.TextLabel or buttonObj.Label or buttonObj.Instance
-					if typeof(direct) == 'Instance' and direct:IsA('TextLabel') then
-						labels[#labels + 1] = direct
-					end
-				end
-
-				local root = section.Container or section.Holder or section.Frame or section.Instance
-				if typeof(root) == 'Instance' then
-					for _, desc in ipairs(root:GetDescendants()) do
-						if desc:IsA('TextLabel') and desc.Text == defaultText then
-							labels[#labels + 1] = desc
-						end
-					end
-				end
-			end
-
-			local function setText(text)
-				if #labels == 0 then
-					collectLabels()
-				end
-				for _, lbl in ipairs(labels) do
-					if lbl and lbl.Parent then
-						lbl.Text = text
-					end
-				end
-				if type(buttonObj) == 'table' and type(buttonObj.SetText) == 'function' then
-					pcall(buttonObj.SetText, buttonObj, text)
-				end
-			end
-
-			task.defer(collectLabels)
-
-			return function()
-				if not armed then
-					armed = true
-					token += 1
-					local currentToken = token
-					setText(confirmText)
-
-					task.delay(1, function()
-						if armed and token == currentToken then
-							armed = false
-							setText(defaultText)
-						end
-					end)
-					return
-				end
-
-				armed = false
-				token += 1
-				setText(defaultText)
-				onConfirmed()
-			end
-		end
-
-		local overwriteBtn, deleteBtn
-
-		local onOverwriteConfirmed = function()
+		section:AddButton('Overwrite config', function()
 			local name = Options.SaveManager_ConfigList.Value
 
 			local success, err = self:Save(name)
@@ -475,40 +394,7 @@ local SaveManager = {} do
 			end
 
 			self.Library:Notify(string.format('Overwrote config %q', name))
-		end
-
-		local onDeleteConfirmed = function()
-			local name = Options.SaveManager_ConfigList.Value
-
-			local success, err = self:Delete(name)
-			if not success then
-				return self.Library:Notify('Failed to delete config: ' .. err)
-			end
-
-			if isfile(self.Folder .. '/settings/autoload.txt') then
-				local autoloadName = readfile(self.Folder .. '/settings/autoload.txt')
-				if autoloadName == name then
-					delfile(self.Folder .. '/settings/autoload.txt')
-					SaveManager.AutoloadLabel:SetText('Current autoload config: none')
-				end
-			end
-
-			self.Library:Notify(string.format('Deleted config %q', name))
-			Options.SaveManager_ConfigList:SetValues(self:RefreshConfigList())
-			Options.SaveManager_ConfigList:SetValue(nil)
-		end
-
-		local overwriteHandler, deleteHandler
-
-		overwriteBtn = section:AddButton('Overwrite config', function()
-			overwriteHandler()
 		end)
-		deleteBtn = overwriteBtn:AddButton('Delete config', function()
-			deleteHandler()
-		end)
-
-		overwriteHandler = bindConfirmButton(overwriteBtn, 'Overwrite config', 'Are you sure?', onOverwriteConfirmed)
-		deleteHandler = bindConfirmButton(deleteBtn, 'Delete config', 'Are you sure?', onDeleteConfirmed)
 
 		section:AddButton('Refresh list', function()
 			Options.SaveManager_ConfigList:SetValues(self:RefreshConfigList())
@@ -531,21 +417,14 @@ local SaveManager = {} do
 			self.Library:Notify('removed autoload')
 		end)
 
-		SaveManager.AutoloadLabel = section:AddLabel('Current autoload config: none', true)
-
-		if isfile(self.Folder .. '/settings/autoload.txt') then
-			local name = readfile(self.Folder .. '/settings/autoload.txt')
-			SaveManager.AutoloadLabel:SetText('Current autoload config: ' .. name)
-		end
-
 		section:AddDivider()
 
 		local syncingTextbox = false
 		local lastAppliedString = nil
 
 		local configInput = section:AddInput('SaveManager_ConfigString', {
-			Text = 'Import from clipboard',
-			Placeholder = 'Paste config here...',
+			Text = 'Paste config',
+			Placeholder = 'Paste CFG1:... or JSON here',
 			Finished = true,
 		})
 
@@ -565,7 +444,7 @@ local SaveManager = {} do
 			end
 		end
 
-		section:AddButton('Copy config to clipboard', function()
+		section:AddButton('Copy config', function()
 			local exported, err = self:ExportString()
 			if not exported then
 				return self.Library:Notify('Export failed: ' .. tostring(err), 3)
@@ -603,7 +482,7 @@ local SaveManager = {} do
 		task.spawn(function()
 			local function findBox(root)
 				for _, desc in ipairs(root:GetDescendants()) do
-					if desc:IsA('TextBox') and desc.PlaceholderText == 'Paste config here...' then
+					if desc:IsA('TextBox') and desc.PlaceholderText == 'Paste CFG1:... or JSON here' then
 						return desc
 					end
 				end
@@ -634,6 +513,13 @@ local SaveManager = {} do
 				end)
 			end
 		end)
+
+		SaveManager.AutoloadLabel = section:AddLabel('Current autoload config: none', true)
+
+		if isfile(self.Folder .. '/settings/autoload.txt') then
+			local name = readfile(self.Folder .. '/settings/autoload.txt')
+			SaveManager.AutoloadLabel:SetText('Current autoload config: ' .. name)
+		end
 
 		SaveManager:SetIgnoreIndexes({
 			'SaveManager_ConfigList',
