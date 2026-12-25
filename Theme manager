@@ -222,7 +222,6 @@ local ThemeManager = {} do
 			bgBlur.Size = math.clamp(s.Blur, 0, 56)
 		end
 		if bgColorCorrection then
-			-- Map screenshot ranges (Contrast 0..10, Saturation 0..10, Brightness 0..1)
 			bgColorCorrection.Contrast = math.clamp((s.Contrast - 5) / 5, -1, 1)
 			bgColorCorrection.Saturation = math.clamp((s.Saturation - 5) / 5, -1, 1)
 			bgColorCorrection.Brightness = math.clamp(s.Brightness, -1, 1)
@@ -900,23 +899,37 @@ local ThemeManager = {} do
 		self:BuildFolderTree()
 	end
 
+	local function createThemeAndBackgroundTabs(tab)
+		if type(tab.AddLeftTabbox) == 'function' then
+			local tabbox = tab:AddLeftTabbox()
+			return tabbox:AddTab('Themes'), tabbox:AddTab('Background')
+		end
+
+		if type(tab.AddTabbox) == 'function' then
+			local tabbox = tab:AddTabbox()
+			return tabbox:AddTab('Themes'), tabbox:AddTab('Background')
+		end
+
+		return tab:AddLeftGroupbox('Themes'), tab:AddRightGroupbox('Background')
+	end
+
 	function ThemeManager:CreateGroupBox(tab)
 		assert(self.Library, 'Must set ThemeManager.Library first!')
-		return tab:AddLeftGroupbox('Themes')
+		local themesTarget = createThemeAndBackgroundTabs(tab)
+		return themesTarget
 	end
 
 	function ThemeManager:CreateBackgroundGroupBox(tab)
 		assert(self.Library, 'Must set ThemeManager.Library first!')
-		return tab:AddRightGroupbox('Background')
+		local _, bgTarget = createThemeAndBackgroundTabs(tab)
+		return bgTarget
 	end
 
 	function ThemeManager:ApplyToTab(tab, backgroundGroupbox)
 		assert(self.Library, 'Must set ThemeManager.Library first!')
-		local groupbox = self:CreateGroupBox(tab)
-		self:CreateThemeManager(groupbox)
-
-		local bgGroup = backgroundGroupbox or self:CreateBackgroundGroupBox(tab)
-		self:CreateBackgroundManager(bgGroup)
+		local themesTarget, bgTarget = createThemeAndBackgroundTabs(tab)
+		self:CreateThemeManager(themesTarget)
+		self:CreateBackgroundManager(backgroundGroupbox or bgTarget)
 	end
 
 	function ThemeManager:ApplyToGroupbox(groupbox, backgroundGroupbox)
