@@ -1,6 +1,6 @@
 --!native
 --!optimize 2
--- Glow-Ware UI Library (Slate Graphite + Snowfall + Exact ResizeSuite + CustomCursorGui Arrow + Fixed Dropdowns + Hover-Guarded Toggles + Rivals Label + Animated Controls + Zero-Lag Toggle + Isolated SaveManager/ThemeManager)
+-- Glow-Ware UI Library (Black + Light Gray Theme + Snowfall + Exact ResizeSuite + CustomCursorGui Arrow + Fixed Dropdowns + Hover-Guarded Toggles + Rivals Label + Animated Controls + Zero-Lag Toggle + Isolated SaveManager/ThemeManager)
 local HttpService = game:GetService('HttpService');
 local InputService = game:GetService('UserInputService');
 local TextService = game:GetService('TextService');
@@ -19,7 +19,7 @@ local ProtectGui = protectgui or (syn and syn.protect_gui) or (function() end);
 local ScreenGui = Instance.new('ScreenGui');
 ProtectGui(ScreenGui);
 
-ScreenGui.Name = 'GlowWare_SlateSnow_UI';
+ScreenGui.Name = 'GlowWare_BlackGray_UI';
 ScreenGui.ResetOnSpawn = false;
 ScreenGui.IgnoreGuiInset = true;
 ScreenGui.ZIndexBehavior = Enum.ZIndexBehavior.Global;
@@ -38,12 +38,12 @@ local Library = {
 	HudRegistry = {};
 
 	FontColor = Color3.fromRGB(238, 240, 244);
-	MutedTextColor = Color3.fromRGB(148, 155, 165);
-	MainColor = Color3.fromRGB(25, 27, 30);
-	BackgroundColor = Color3.fromRGB(17, 18, 20);
-	ElevatedColor = Color3.fromRGB(34, 37, 42);
-	AccentColor = Color3.fromRGB(71, 119, 182);
-	OutlineColor = Color3.fromRGB(58, 62, 69);
+	MutedTextColor = Color3.fromRGB(152, 157, 166);
+	MainColor = Color3.fromRGB(20, 20, 22);
+	BackgroundColor = Color3.fromRGB(14, 14, 16);
+	ElevatedColor = Color3.fromRGB(28, 29, 32);
+	AccentColor = Color3.fromRGB(190, 196, 206);
+	OutlineColor = Color3.fromRGB(62, 65, 72);
 	RiskColor = Color3.fromRGB(224, 96, 96);
 
 	Black = Color3.new(0, 0, 0);
@@ -135,7 +135,7 @@ table.insert(Library.Signals, RenderStepped:Connect(function(Delta)
 		RainbowStep = 0;
 		Hue = (Hue + (1 / 400)) % 1;
 		Library.CurrentRainbowHue = Hue;
-		Library.CurrentRainbowColor = Color3.fromHSV(Hue, 0.22, 0.92);
+		Library.CurrentRainbowColor = Color3.fromHSV(Hue, 0.06, 0.85);
 	end;
 end));
 
@@ -389,7 +389,7 @@ local function BindDragLoop(input, onMove, onEnd)
 		end;
 	end);
 	endedConn = InputService.InputEnded:Connect(function(endInput)
-		if endInput == input or endInput.UserInputType == Enum.UserInputType.MouseButton1 or endInput.UserInputType.Touch then
+		if endInput == input or endInput.UserInputType == Enum.UserInputType.MouseButton1 or endInput.UserInputType == Enum.UserInputType.Touch then
 			if changedConn then changedConn:Disconnect(); end;
 			if endedConn then endedConn:Disconnect(); end;
 			if onEnd then onEnd(); end;
@@ -413,7 +413,7 @@ local function defaultFollowOutline(kit, target, layer, input, onBegin, onEnd, o
 	outline.Size = target.Size;
 	outline.Position = target.Position;
 	outline.AnchorPoint = target.AnchorPoint;
-	outline.BackgroundColor3 = kit.theme.colors.accent;
+	outline.BackgroundColor3 = Library.AccentColor;
 	outline.BackgroundTransparency = 0.94;
 	outline.BorderSizePixel = 0;
 	outline.Active = false;
@@ -425,18 +425,21 @@ local function defaultFollowOutline(kit, target, layer, input, onBegin, onEnd, o
 	corner.Parent = outline;
 
 	local stroke = Instance.new('UIStroke');
-	stroke.Color = kit.theme.colors.accent;
+	stroke.Color = Library.AccentColor;
 	stroke.Thickness = 1.25;
 	stroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border;
 	stroke.Parent = outline;
 
-	kit.theme:bind(stroke, function() stroke.Color = kit.theme.colors.accent; end);
+	Library:AddToRegistry(outline, { BackgroundColor3 = 'AccentColor'; });
+	Library:AddToRegistry(stroke, { Color = 'AccentColor'; });
 	if onBegin then onBegin(); end;
 
 	BindDragLoop(input, function(point)
 		onStep(outline, point);
 	end, function()
 		if onCommit then onCommit(outline); end;
+		Library:RemoveFromRegistry(outline);
+		Library:RemoveFromRegistry(stroke);
 		if outline and outline.Parent then outline:Destroy(); end;
 		if onEnd then onEnd(); end;
 	end);
@@ -468,7 +471,7 @@ function ResizeSuite.attachDragResize(kit, target, minimum, layer, pointer, foll
 	corner.CornerRadius = UDim.new(0.5, 0);
 	corner.Parent = grip;
 
-	kit.theme:bind(grip, function() grip.BackgroundColor3 = kit.theme.colors.accent; end);
+	kit.theme:bind(grip, function() grip.BackgroundColor3 = Library.AccentColor; end);
 	grip.Parent = region;
 
 	kit.scope:connect(grip.InputBegan, function(input)
@@ -761,6 +764,7 @@ function Library:MakeWireframeDraggable(Target, Cutoff, IsWindow)
 					ApplyStrokeMode = Enum.ApplyStrokeMode.Border;
 					Parent = Wireframe;
 				});
+				Library:AddToRegistry(Wireframe, { BackgroundColor3 = 'AccentColor'; });
 				Library:AddToRegistry(Stroke, { Color = 'AccentColor'; });
 			end;
 
@@ -775,6 +779,10 @@ function Library:MakeWireframeDraggable(Target, Cutoff, IsWindow)
 			end, function()
 				if Wireframe then
 					Target.Position = Wireframe.Position;
+					Library:RemoveFromRegistry(Wireframe);
+					for _, child in ipairs(Wireframe:GetChildren()) do
+						if child:IsA('UIStroke') then Library:RemoveFromRegistry(child); end;
+					end;
 					Wireframe:Destroy();
 				end;
 			end);
@@ -2413,7 +2421,7 @@ do
 
 		function Toggle:Display()
 			local BaseFill = Toggle.Value and Library.AccentColor or Library.ElevatedColor;
-			local TargetColor = HoveringToggle and Library:GetLighterColor(BaseFill, Toggle.Value and 1.15 or 1.35) or BaseFill;
+			local TargetColor = HoveringToggle and Library:GetLighterColor(BaseFill, Toggle.Value and 1.12 or 1.35) or BaseFill;
 			local TargetBorder = (Toggle.Value or HoveringToggle) and Library.AccentColor or Library.OutlineColor;
 
 			Tween(ToggleInner, 0.12, { BackgroundColor3 = TargetColor; BorderColor3 = TargetBorder; });
@@ -2582,11 +2590,11 @@ do
 		local function AnimateSliderState()
 			if Dragging then
 				Tween(SliderStroke, 0.1, { Color = Library.AccentColor, Transparency = 0.05 });
-				Tween(Fill, 0.1, { BackgroundColor3 = Library:GetLighterColor(Library.AccentColor, 1.18) });
+				Tween(Fill, 0.1, { BackgroundColor3 = Library:GetLighterColor(Library.AccentColor, 1.12) });
 				Tween(DisplayLabel, 0.1, { TextColor3 = Color3.new(1, 1, 1) });
 			elseif Hovering then
 				Tween(SliderStroke, 0.12, { Color = Library.AccentColor, Transparency = 0.2 });
-				Tween(Fill, 0.12, { BackgroundColor3 = Library:GetLighterColor(Library.AccentColor, 1.08) });
+				Tween(Fill, 0.12, { BackgroundColor3 = Library:GetLighterColor(Library.AccentColor, 1.06) });
 				Tween(DisplayLabel, 0.12, { TextColor3 = Library.FontColor });
 			else
 				Tween(SliderStroke, 0.15, { Color = Library.OutlineColor, Transparency = 0.35 });
@@ -2782,10 +2790,10 @@ do
 		local function AnimateDualState()
 			if ActiveThumb then
 				Tween(SliderStroke, 0.1, { Color = Library.AccentColor, Transparency = 0.05 });
-				Tween(RangeFill, 0.1, { BackgroundColor3 = Library:GetLighterColor(Library.AccentColor, 1.16) });
+				Tween(RangeFill, 0.1, { BackgroundColor3 = Library:GetLighterColor(Library.AccentColor, 1.12) });
 			elseif Hovering then
 				Tween(SliderStroke, 0.12, { Color = Library.AccentColor, Transparency = 0.2 });
-				Tween(RangeFill, 0.12, { BackgroundColor3 = Library:GetLighterColor(Library.AccentColor, 1.08) });
+				Tween(RangeFill, 0.12, { BackgroundColor3 = Library:GetLighterColor(Library.AccentColor, 1.06) });
 			else
 				Tween(SliderStroke, 0.15, { Color = Library.OutlineColor, Transparency = 0.35 });
 				Tween(RangeFill, 0.15, { BackgroundColor3 = Library.AccentColor });
@@ -4108,7 +4116,6 @@ function SaveManager:Load(name)
 			end;
 		end;
 
-		-- Multi-pass dropdown restore so chained dropdowns settle cleanly
 		for _ = 1, 2 do
 			if type(data.options) == 'table' then
 				for idx, entry in next, data.options do
@@ -4141,6 +4148,15 @@ Library.SaveManager = SaveManager;
 local ThemeManager = {
 	Folder = 'GlowWare/Themes';
 	BuiltInThemes = {
+		BlackLightGray = {
+			FontColor = Color3.fromRGB(238, 240, 244),
+			MutedTextColor = Color3.fromRGB(152, 157, 166),
+			MainColor = Color3.fromRGB(20, 20, 22),
+			BackgroundColor = Color3.fromRGB(14, 14, 16),
+			ElevatedColor = Color3.fromRGB(28, 29, 32),
+			AccentColor = Color3.fromRGB(190, 196, 206),
+			OutlineColor = Color3.fromRGB(62, 65, 72),
+		},
 		Slate = {
 			FontColor = Color3.fromRGB(238, 240, 244),
 			MutedTextColor = Color3.fromRGB(148, 155, 165),
@@ -4149,15 +4165,6 @@ local ThemeManager = {
 			ElevatedColor = Color3.fromRGB(34, 37, 42),
 			AccentColor = Color3.fromRGB(71, 119, 182),
 			OutlineColor = Color3.fromRGB(58, 62, 69),
-		},
-		ObsidianDark = {
-			FontColor = Color3.fromRGB(240, 240, 240),
-			MutedTextColor = Color3.fromRGB(135, 135, 145),
-			MainColor = Color3.fromRGB(24, 24, 24),
-			BackgroundColor = Color3.fromRGB(20, 20, 20),
-			ElevatedColor = Color3.fromRGB(32, 32, 36),
-			AccentColor = Color3.fromRGB(71, 119, 182),
-			OutlineColor = Color3.fromRGB(52, 52, 58),
 		},
 	};
 };
