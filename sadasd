@@ -3642,7 +3642,7 @@ function Library:CreateWindow(...)
 	else Config.Title = Arguments[1]; Config.AutoShow = Arguments[2] or false; end;
 
 	if type(Config.Title) ~= 'string' then Config.Title = 'No title'; end;
-	if type(Config.TabPadding) ~= 'number' then Config.TabPadding = 3; end;
+	if type(Config.TabPadding) ~= 'number' then Config.TabPadding = 4; end;
 	if type(Config.MenuFadeTime) ~= 'number' then Config.MenuFadeTime = 0.14; end;
 	if typeof(Config.Position) ~= 'UDim2' then Config.Position = UDim2.fromOffset(175, 50); end;
 	if typeof(Config.Size) ~= 'UDim2' then Config.Size = UDim2.fromOffset(560, 610); end;
@@ -3728,7 +3728,7 @@ function Library:CreateWindow(...)
 	Library:AddToRegistry(MainSectionInner, { BackgroundColor3 = 'BackgroundColor'; });
 
 	local TabArea = Library:Create('ScrollingFrame', {
-		BackgroundTransparency = 1; BorderSizePixel = 0; Position = UDim2.new(0, 8, 0, 8); Size = UDim2.new(1, -16, 0, 26);
+		BackgroundTransparency = 1; BorderSizePixel = 0; Position = UDim2.new(0, 8, 0, 8); Size = UDim2.new(1, -16, 0, 22);
 		CanvasSize = UDim2.new(0, 0, 0, 0); AutomaticCanvasSize = Enum.AutomaticSize.X; ScrollingDirection = Enum.ScrollingDirection.X;
 		BottomImage = ''; TopImage = ''; ScrollBarThickness = 2; ScrollBarImageColor3 = Library.OutlineColor; ZIndex = 2; Parent = MainSectionInner;
 	});
@@ -3739,7 +3739,7 @@ function Library:CreateWindow(...)
 		TabArea.CanvasSize = UDim2.fromOffset(TabListLayout.AbsoluteContentSize.X, 0);
 	end);
 
-	local TabContainer = Library:Create('Frame', { BackgroundColor3 = Library.MainColor; BorderColor3 = Library.OutlineColor; Position = UDim2.new(0, 8, 0, 36); Size = UDim2.new(1, -16, 1, -44); ZIndex = 3; Parent = MainSectionInner; });
+	local TabContainer = Library:Create('Frame', { BackgroundColor3 = Library.MainColor; BorderColor3 = Library.OutlineColor; Position = UDim2.new(0, 8, 0, 32); Size = UDim2.new(1, -16, 1, -40); ZIndex = 3; Parent = MainSectionInner; });
 	Library:ApplyCorner(TabContainer, 3);
 	Library:ApplyBorder(TabContainer, 'OutlineColor', 1, 0.35);
 	Library:AddToRegistry(TabContainer, { BackgroundColor3 = 'MainColor'; BorderColor3 = 'OutlineColor'; });
@@ -3752,14 +3752,14 @@ function Library:CreateWindow(...)
 
 	function Window:AddTab(Name)
 		local Tab = { Groupboxes = {}; Tabboxes = {}; };
-		local TabButtonWidth = Library:GetTextBounds(Name, Library.Font, 14);
+		local TabButtonWidth = Library:GetTextBounds(Name, Library.Font, 15);
 
-		local TabButton = Library:Create('Frame', { BackgroundColor3 = Library.BackgroundColor; BorderColor3 = Library.OutlineColor; Size = UDim2.new(0, TabButtonWidth + 12, 1, -3); ZIndex = 2; Parent = TabArea; });
+		local TabButton = Library:Create('Frame', { BackgroundColor3 = Library.BackgroundColor; BorderColor3 = Library.OutlineColor; Size = UDim2.new(0, TabButtonWidth + 18, 1, -2); ZIndex = 2; Parent = TabArea; });
 		Library:ApplyCorner(TabButton, 3);
 		Library:ApplyBorder(TabButton, 'OutlineColor', 1, 0.35);
 		Library:AddToRegistry(TabButton, { BackgroundColor3 = 'BackgroundColor'; BorderColor3 = 'OutlineColor'; });
 
-		local TabLabel = Library:CreateLabel({ Position = UDim2.new(0, 0, 0, 0); Size = UDim2.new(1, 0, 1, -1); Text = Name; TextSize = 14; ZIndex = 2; Parent = TabButton; });
+		local TabLabel = Library:CreateLabel({ Position = UDim2.new(0, 0, 0, 0); Size = UDim2.new(1, 0, 1, -1); Text = Name; TextSize = 13; ZIndex = 2; Parent = TabButton; });
 		local Blocker = Library:Create('Frame', { BackgroundColor3 = Library.MainColor; BorderSizePixel = 0; Position = UDim2.new(0, 0, 1, 0); Size = UDim2.new(1, 0, 0, 2); BackgroundTransparency = 1; ZIndex = 4; Parent = TabButton; });
 		Library:AddToRegistry(Blocker, { BackgroundColor3 = 'MainColor'; });
 
