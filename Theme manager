@@ -354,7 +354,7 @@ local ThemeManager = {} do
 
 		local themeInput = groupbox:AddInput('ThemeManager_ThemeString', {
 			Text = 'Paste theme',
-			Placeholder = 'Paste THM1:... or JSON here',
+			Placeholder = 'Paste theme here...',
 			Finished = true,
 		})
 
@@ -373,7 +373,7 @@ local ThemeManager = {} do
 			end
 		end
 
-		groupbox:AddButton('Copy theme', function()
+		groupbox:AddButton('Copy theme to clipboard', function()
 			local exported, err = self:ExportThemeString()
 			if not exported then
 				return self.Library:Notify('Export failed: ' .. tostring(err), 3)
