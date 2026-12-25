@@ -9,7 +9,6 @@ end
 local function base64Encode(input)
 	local out = {}
 	local len = #input
-	local nOut = 0
 	for i = 1, len, 3 do
 		local b1 = input:byte(i)
 		local b2 = (i + 1 <= len) and input:byte(i + 1) or 0
@@ -21,28 +20,22 @@ local function base64Encode(input)
 		local c3 = math.floor(n / 64) % 64 + 1
 		local c4 = n % 64 + 1
 
-		nOut += 1
-		out[nOut] = B64_CHARS:sub(c1, c1)
-		nOut += 1
-		out[nOut] = B64_CHARS:sub(c2, c2)
-		nOut += 1
-		out[nOut] = (i + 1 <= len) and B64_CHARS:sub(c3, c3) or '='
-		nOut += 1
-		out[nOut] = (i + 2 <= len) and B64_CHARS:sub(c4, c4) or '='
+		out[#out + 1] = B64_CHARS:sub(c1, c1)
+		out[#out + 1] = B64_CHARS:sub(c2, c2)
+		out[#out + 1] = (i + 1 <= len) and B64_CHARS:sub(c3, c3) or '='
+		out[#out + 1] = (i + 2 <= len) and B64_CHARS:sub(c4, c4) or '='
 	end
 	return table.concat(out)
 end
 
 local function base64Decode(input)
 	local cleaned = input:gsub('[^A-Za-z0-9+/=]', '')
-	local len = #cleaned
-	if len == 0 or (len % 4) ~= 0 then
+	if #cleaned == 0 or (#cleaned % 4) ~= 0 then
 		return nil, 'invalid base64 length'
 	end
 
 	local out = {}
-	local nOut = 0
-	for i = 1, len, 4 do
+	for i = 1, #cleaned, 4 do
 		local s1 = cleaned:sub(i, i)
 		local s2 = cleaned:sub(i + 1, i + 1)
 		local s3 = cleaned:sub(i + 2, i + 2)
@@ -61,48 +54,33 @@ local function base64Decode(input)
 		end
 
 		local n = v1 * 262144 + v2 * 4096 + v3 * 64 + v4
-		nOut += 1
-		out[nOut] = string.char(math.floor(n / 65536) % 256)
+		local b1 = math.floor(n / 65536) % 256
+		local b2 = math.floor(n / 256) % 256
+		local b3 = n % 256
+
+		out[#out + 1] = string.char(b1)
 		if s3 ~= '=' then
-			nOut += 1
-			out[nOut] = string.char(math.floor(n / 256) % 256)
+			out[#out + 1] = string.char(b2)
 		end
 		if s4 ~= '=' then
-			nOut += 1
-			out[nOut] = string.char(n % 256)
+			out[#out + 1] = string.char(b3)
 		end
 	end
 
 	return table.concat(out)
 end
 
-local function tablesEqual(a, b)
-	if a == b then return true end
-	if type(a) ~= 'table' or type(b) ~= 'table' then return false end
-	for k, v in pairs(a) do
-		if not tablesEqual(v, b[k]) then return false end
-	end
-	for k in pairs(b) do
-		if a[k] == nil then return false end
-	end
-	return true
-end
-
 local SaveManager = {} do
 	SaveManager.Folder = 'LinoriaLibSettings'
 	SaveManager.Ignore = {}
-	SaveManager.ApplyBudgetSeconds = 0.004 -- ~4ms per frame max to prevent hitches
-	SaveManager._applyGeneration = 0
-
 	SaveManager.Parser = {
 		Toggle = {
 			Save = function(idx, object)
 				return { type = 'Toggle', idx = idx, value = object.Value }
 			end,
 			Load = function(idx, data)
-				local obj = Toggles[idx]
-				if obj and obj.Value ~= data.value then
-					obj:SetValue(data.value)
+				if Toggles[idx] then
+					Toggles[idx]:SetValue(data.value)
 				end
 			end,
 		},
@@ -111,9 +89,8 @@ local SaveManager = {} do
 				return { type = 'Slider', idx = idx, value = tostring(object.Value) }
 			end,
 			Load = function(idx, data)
-				local obj = Options[idx]
-				if obj and tostring(obj.Value) ~= tostring(data.value) then
-					obj:SetValue(data.value)
+				if Options[idx] then
+					Options[idx]:SetValue(data.value)
 				end
 			end,
 		},
@@ -122,9 +99,8 @@ local SaveManager = {} do
 				return { type = 'Dropdown', idx = idx, value = object.Value, mutli = object.Multi }
 			end,
 			Load = function(idx, data)
-				local obj = Options[idx]
-				if obj and not tablesEqual(obj.Value, data.value) then
-					obj:SetValue(data.value)
+				if Options[idx] then
+					Options[idx]:SetValue(data.value)
 				end
 			end,
 		},
@@ -133,13 +109,8 @@ local SaveManager = {} do
 				return { type = 'ColorPicker', idx = idx, value = object.Value:ToHex(), transparency = object.Transparency }
 			end,
 			Load = function(idx, data)
-				local obj = Options[idx]
-				if obj then
-					local targetColor = Color3.fromHex(data.value)
-					local targetTrans = obj.HasTransparency and (data.transparency or 0) or 0
-					if obj.Value ~= targetColor or (obj.Transparency or 0) ~= targetTrans then
-						obj:SetValueRGB(targetColor, targetTrans)
-					end
+				if Options[idx] then
+					Options[idx]:SetValueRGB(Color3.fromHex(data.value), Options[idx].HasTransparency and data.transparency or 0)
 				end
 			end,
 		},
@@ -148,9 +119,8 @@ local SaveManager = {} do
 				return { type = 'KeyPicker', idx = idx, mode = object.Mode, key = object.Value }
 			end,
 			Load = function(idx, data)
-				local obj = Options[idx]
-				if obj then
-					obj:SetValue({ data.key, data.mode })
+				if Options[idx] then
+					Options[idx]:SetValue({ data.key, data.mode })
 				end
 			end,
 		},
@@ -159,9 +129,8 @@ local SaveManager = {} do
 				return { type = 'Input', idx = idx, text = object.Value }
 			end,
 			Load = function(idx, data)
-				local obj = Options[idx]
-				if obj and type(data.text) == 'string' and obj.Value ~= data.text then
-					obj:SetValue(data.text)
+				if Options[idx] and type(data.text) == 'string' then
+					Options[idx]:SetValue(data.text)
 				end
 			end,
 		},
@@ -179,18 +148,17 @@ local SaveManager = {} do
 	end
 
 	function SaveManager:CollectData()
-		local objects = {}
-		local count = 0
+		local data = {
+			objects = {}
+		}
 
 		for idx, toggle in next, Toggles do
 			if self.Ignore[idx] then continue end
 			local parser = self.Parser[toggle.Type]
 			if parser then
-				count += 1
-				objects[count] = parser.Save(idx, toggle)
+				table.insert(data.objects, parser.Save(idx, toggle))
 			elseif toggle.Value ~= nil then
-				count += 1
-				objects[count] = { type = toggle.Type or 'GenericToggle', idx = idx, value = toggle.Value, _target = 'Toggle' }
+				table.insert(data.objects, { type = toggle.Type or 'GenericToggle', idx = idx, value = toggle.Value, _target = 'Toggle' })
 			end
 		end
 
@@ -198,87 +166,47 @@ local SaveManager = {} do
 			if self.Ignore[idx] then continue end
 			local parser = self.Parser[option.Type]
 			if parser then
-				count += 1
-				objects[count] = parser.Save(idx, option)
+				table.insert(data.objects, parser.Save(idx, option))
 			elseif option.Value ~= nil then
 				local val = option.Value
-				count += 1
 				if typeof(val) == 'Color3' then
-					objects[count] = { type = option.Type or 'GenericColor', idx = idx, value = val:ToHex(), transparency = option.Transparency, _target = 'Color' }
+					table.insert(data.objects, { type = option.Type or 'GenericColor', idx = idx, value = val:ToHex(), transparency = option.Transparency, _target = 'Color' })
 				else
-					objects[count] = { type = option.Type or 'GenericOption', idx = idx, value = val, _target = 'Option' }
+					table.insert(data.objects, { type = option.Type or 'GenericOption', idx = idx, value = val, _target = 'Option' })
 				end
 			end
 		end
 
-		return { objects = objects }
+		return data
 	end
 
-	function SaveManager:ApplyTable(data, onDone)
+	function SaveManager:ApplyTable(data)
 		if type(data) ~= 'table' or type(data.objects) ~= 'table' then
-			if onDone then onDone(false, 'invalid config format') end
 			return false, 'invalid config format'
 		end
 
-		self._applyGeneration += 1
-		local gen = self._applyGeneration
-		local objects = data.objects
-		local total = #objects
-		local budget = self.ApplyBudgetSeconds
-
-		local function applyEntry(entry)
-			if type(entry) ~= 'table' or not entry.idx then return end
+		for _, entry in next, data.objects do
+			if type(entry) ~= 'table' or not entry.idx then continue end
 
 			local parser = self.Parser[entry.type]
 			if parser and parser.Load then
-				pcall(parser.Load, entry.idx, entry)
+				task.spawn(function()
+					pcall(parser.Load, entry.idx, entry)
+				end)
 			else
-				if entry._target == 'Toggle' then
-					local obj = Toggles[entry.idx]
-					if obj and obj.SetValue and obj.Value ~= entry.value then
-						pcall(obj.SetValue, obj, entry.value)
+				task.spawn(function()
+					if entry._target == 'Toggle' and Toggles[entry.idx] and Toggles[entry.idx].SetValue then
+						pcall(Toggles[entry.idx].SetValue, Toggles[entry.idx], entry.value)
+					elseif entry._target == 'Color' and Options[entry.idx] and Options[entry.idx].SetValueRGB then
+						pcall(Options[entry.idx].SetValueRGB, Options[entry.idx], Color3.fromHex(entry.value), entry.transparency or 0)
+					elseif Options[entry.idx] and Options[entry.idx].SetValue then
+						pcall(Options[entry.idx].SetValue, Options[entry.idx], entry.value)
+					elseif Toggles[entry.idx] and Toggles[entry.idx].SetValue then
+						pcall(Toggles[entry.idx].SetValue, Toggles[entry.idx], entry.value)
 					end
-				elseif entry._target == 'Color' then
-					local obj = Options[entry.idx]
-					if obj and obj.SetValueRGB then
-						pcall(obj.SetValueRGB, obj, Color3.fromHex(entry.value), entry.transparency or 0)
-					end
-				else
-					local obj = Options[entry.idx] or Toggles[entry.idx]
-					if obj and obj.SetValue and not tablesEqual(obj.Value, entry.value) then
-						pcall(obj.SetValue, obj, entry.value)
-					end
-				end
+				end)
 			end
 		end
-
-		-- Fast path for tiny configs; chunked path for large configs to eliminate hitches
-		if total <= 24 then
-			for i = 1, total do
-				applyEntry(objects[i])
-			end
-			if onDone then onDone(true) end
-			return true
-		end
-
-		task.spawn(function()
-			local i = 1
-			while i <= total do
-				if gen ~= self._applyGeneration then return end
-				local deadline = os.clock() + budget
-				repeat
-					applyEntry(objects[i])
-					i += 1
-				until i > total or os.clock() >= deadline
-
-				if i <= total then
-					task.wait()
-				end
-			end
-			if gen == self._applyGeneration and onDone then
-				onDone(true)
-			end
-		end)
 
 		return true
 	end
@@ -292,15 +220,13 @@ local SaveManager = {} do
 		return 'CFG1:' .. base64Encode(encoded)
 	end
 
-	function SaveManager:ImportString(raw, onDone)
+	function SaveManager:ImportString(raw)
 		if type(raw) ~= 'string' then
-			if onDone then onDone(false, 'config string must be text') end
 			return false, 'config string must be text'
 		end
 
 		local trimmed = raw:match('^%s*(.-)%s*$')
 		if trimmed == '' then
-			if onDone then onDone(false, 'empty config string') end
 			return false, 'empty config string'
 		end
 
@@ -308,7 +234,6 @@ local SaveManager = {} do
 		if trimmed:sub(1, 5) == 'CFG1:' then
 			local decodedB64, b64Err = base64Decode(trimmed:sub(6))
 			if not decodedB64 then
-				if onDone then onDone(false, 'base64 error: ' .. b64Err) end
 				return false, 'base64 error: ' .. b64Err
 			end
 			jsonText = decodedB64
@@ -321,11 +246,10 @@ local SaveManager = {} do
 
 		local ok, decoded = pcall(httpService.JSONDecode, httpService, jsonText)
 		if not ok or type(decoded) ~= 'table' then
-			if onDone then onDone(false, 'failed to decode config JSON') end
 			return false, 'failed to decode config JSON'
 		end
 
-		return self:ApplyTable(decoded, onDone)
+		return self:ApplyTable(decoded)
 	end
 
 	function SaveManager:Save(name)
@@ -345,25 +269,18 @@ local SaveManager = {} do
 		return true
 	end
 
-	function SaveManager:Load(name, onDone)
+	function SaveManager:Load(name)
 		if not name then
-			if onDone then onDone(false, 'no config file is selected') end
 			return false, 'no config file is selected'
 		end
 
 		local file = self.Folder .. '/settings/' .. name .. '.json'
-		if not isfile(file) then
-			if onDone then onDone(false, 'invalid file') end
-			return false, 'invalid file'
-		end
+		if not isfile(file) then return false, 'invalid file' end
 
 		local success, decoded = pcall(httpService.JSONDecode, httpService, readfile(file))
-		if not success then
-			if onDone then onDone(false, 'decode error') end
-			return false, 'decode error'
-		end
+		if not success then return false, 'decode error' end
 
-		return self:ApplyTable(decoded, onDone)
+		return self:ApplyTable(decoded)
 	end
 
 	function SaveManager:IgnoreThemeSettings()
@@ -421,14 +338,13 @@ local SaveManager = {} do
 		if isfile(self.Folder .. '/settings/autoload.txt') then
 			local name = readfile(self.Folder .. '/settings/autoload.txt')
 
-			self:Load(name, function(success, err)
-				if SILENT then return end
-				if not success then
-					self.Library:Notify('Failed to load autoload config: ' .. tostring(err))
-				else
-					self.Library:Notify(string.format('Auto loaded config %q', name))
-				end
-			end)
+			local success, err = self:Load(name)
+			if not success and not SILENT then
+				return self.Library:Notify('Failed to load autoload config: ' .. err)
+			end
+			if not SILENT then
+				self.Library:Notify(string.format('Auto loaded config %q', name))
+			end
 		end
 	end
 
@@ -461,12 +377,12 @@ local SaveManager = {} do
 		end):AddButton('Load config', function()
 			local name = Options.SaveManager_ConfigList.Value
 
-			self:Load(name, function(success, err)
-				if not success then
-					return self.Library:Notify('Failed to load config: ' .. tostring(err))
-				end
-				self.Library:Notify(string.format('Loaded config %q', name))
-			end)
+			local success, err = self:Load(name)
+			if not success then
+				return self.Library:Notify('Failed to load config: ' .. err)
+			end
+
+			self.Library:Notify(string.format('Loaded config %q', name))
 		end)
 
 		section:AddButton('Overwrite config', function()
@@ -519,14 +435,13 @@ local SaveManager = {} do
 			if trimmed == '' then return end
 			if not force and trimmed == lastAppliedString then return end
 
-			lastAppliedString = trimmed
-			self:ImportString(trimmed, function(ok, err)
-				if ok then
-					self.Library:Notify('Applied pasted config!', 2.5)
-				else
-					self.Library:Notify('Invalid config: ' .. tostring(err), 3)
-				end
-			end)
+			local ok, err = self:ImportString(trimmed)
+			if ok then
+				lastAppliedString = trimmed
+				self.Library:Notify('Applied pasted config!', 2.5)
+			else
+				self.Library:Notify('Invalid config: ' .. tostring(err), 3)
+			end
 		end
 
 		section:AddButton('Copy config', function()
