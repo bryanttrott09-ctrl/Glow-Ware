@@ -77,6 +77,12 @@ local Library = {
 	ScreenGui = ScreenGui;
 };
 
+local function SetResamplerMode(inst, mode)
+	pcall(function()
+		inst.ResampleMode = mode or Enum.ResamplerMode.Default;
+	end);
+end;
+
 local TweenInfoCache = {};
 local ActiveTweens = setmetatable({}, { __mode = 'k' });
 
@@ -406,7 +412,7 @@ end;
 local ResizeSuite = {};
 local Pointer = {
 	pressed = function(input)
-		return input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType.Touch;
+		return input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch;
 	end;
 };
 
@@ -611,7 +617,7 @@ function Library:UpdateColorsUsingRegistry()
 	end;
 end;
 
--- < CustomCursorGui: Smooth High-DPI 4K-Feel Cursor >
+-- < CustomCursorGui: Smooth High-DPI Cursor >
 local ARROW_ASSET = 'rbxassetid://4292970642';
 local CURSOR_HOTSPOT_OFFSET = Vector2.new(0, 0);
 
@@ -641,9 +647,7 @@ local function getPointerLocation()
 end;
 
 local function applySmoothTextureProps(label)
-	pcall(function()
-		label.ResampleMode = Enum.ResamplerMode.Smooth;
-	end);
+	SetResamplerMode(label, Enum.ResamplerMode.Default);
 	label.ScaleType = Enum.ScaleType.Fit;
 end;
 
@@ -1210,9 +1214,9 @@ do
 			Size = UDim2.new(1, 0, 1, 0);
 			ZIndex = 18;
 			Image = 'rbxassetid://4155801252';
-			ResampleMode = Enum.ResamplerMode.Smooth;
 			Parent = SatVibMapInner;
 		});
+		SetResamplerMode(SatVibMap, Enum.ResamplerMode.Default);
 
 		local CursorOuter = Library:Create('ImageLabel', {
 			AnchorPoint = Vector2.new(0.5, 0.5);
@@ -2988,7 +2992,7 @@ do
 		local DropdownStroke = Library:ApplyBorder(DropdownInner, 'OutlineColor', 1, 0.35);
 		Library:AddToRegistry(DropdownInner, { BackgroundColor3 = 'ElevatedColor'; BorderColor3 = 'OutlineColor'; });
 
-			local DropdownArrow = Library:Create('ImageLabel', {
+		local DropdownArrow = Library:Create('ImageLabel', {
 			AnchorPoint = Vector2.new(0, 0.5);
 			BackgroundTransparency = 1;
 			Position = UDim2.new(1, -18, 0.5, 0);
