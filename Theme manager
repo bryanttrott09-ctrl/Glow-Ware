@@ -1,7 +1,4 @@
 local httpService = game:GetService('HttpService')
-local lighting = game:GetService('Lighting')
-local coreGui = game:GetService('CoreGui')
-local players = game:GetService('Players')
 
 local B64_CHARS = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/'
 local B64_LOOKUP = {}
@@ -76,346 +73,21 @@ end
 local ThemeManager = {} do
 	ThemeManager.Folder = 'LinoriaLibSettings'
 	ThemeManager.Library = nil
-	ThemeManager.DefaultRiskColor = Color3.fromHex('ff4646')
-	ThemeManager.RiskListeners = {}
-	ThemeManager.RiskConfirmTargets = setmetatable({}, { __mode = 'k' })
-	ThemeManager.BackgroundSettings = {
-		Color = Color3.fromRGB(0, 0, 0),
-		Transparency = 0.7,
-		Blur = 15,
-		Contrast = 0,
-		Saturation = 0,
-		Brightness = 0,
-		Enabled = true,
-	}
 	ThemeManager.BuiltInThemes = {
-		['Default'] 		= { 1, httpService:JSONDecode('{"FontColor":"ffffff","MainColor":"181818","AccentColor":"717171","BackgroundColor":"141414","OutlineColor":"1f1f1f","RiskColor":"ff4646"}') },
-		['Primordial'] 		= { 1, httpService:JSONDecode('{"FontColor":"ffffff","MainColor":"181818","AccentColor":"d7a6b0","BackgroundColor":"1f1f1f","OutlineColor":"2a2a2a","RiskColor":"ff4d6d"}') },
-		['BBot'] 			= { 2, httpService:JSONDecode('{"FontColor":"ffffff","MainColor":"1e1e1e","AccentColor":"7e48a3","BackgroundColor":"232323","OutlineColor":"141414","RiskColor":"e04f5f"}') },
-		['Fatality']		= { 3, httpService:JSONDecode('{"FontColor":"ffffff","MainColor":"1e1842","AccentColor":"c50754","BackgroundColor":"191335","OutlineColor":"3c355d","RiskColor":"ff2e63"}') },
-		['Jester'] 			= { 4, httpService:JSONDecode('{"FontColor":"ffffff","MainColor":"242424","AccentColor":"db4467","BackgroundColor":"1c1c1c","OutlineColor":"373737","RiskColor":"ff595e"}') },
-		['Mint'] 			= { 5, httpService:JSONDecode('{"FontColor":"ffffff","MainColor":"242424","AccentColor":"3db488","BackgroundColor":"1c1c1c","OutlineColor":"373737","RiskColor":"ff5c5c"}') },
-		['Tokyo Night'] 	= { 6, httpService:JSONDecode('{"FontColor":"ffffff","MainColor":"191925","AccentColor":"6759b3","BackgroundColor":"16161f","OutlineColor":"323232","RiskColor":"f7768e"}') },
-		['Ubuntu'] 			= { 7, httpService:JSONDecode('{"FontColor":"ffffff","MainColor":"3e3e3e","AccentColor":"e2581e","BackgroundColor":"323232","OutlineColor":"191919","RiskColor":"ff6b4a"}') },
-		['Quartz'] 			= { 8, httpService:JSONDecode('{"FontColor":"ffffff","MainColor":"232330","AccentColor":"426e87","BackgroundColor":"1d1b26","OutlineColor":"27232f","RiskColor":"e65c73"}') },
+		['Default'] 		= { 1, httpService:JSONDecode('{"FontColor":"ffffff","MainColor":"181818","AccentColor":"717171","BackgroundColor":"141414","OutlineColor":"1f1f1f"}') },
+		['Primordial'] 		= { 1, httpService:JSONDecode('{"FontColor":"ffffff","MainColor":"181818","AccentColor":"d7a6b0","BackgroundColor":"1f1f1f","OutlineColor":"2a2a2a"}') },
+		['BBot'] 			= { 2, httpService:JSONDecode('{"FontColor":"ffffff","MainColor":"1e1e1e","AccentColor":"7e48a3","BackgroundColor":"232323","OutlineColor":"141414"}') },
+		['Fatality']		= { 3, httpService:JSONDecode('{"FontColor":"ffffff","MainColor":"1e1842","AccentColor":"c50754","BackgroundColor":"191335","OutlineColor":"3c355d"}') },
+		['Jester'] 			= { 4, httpService:JSONDecode('{"FontColor":"ffffff","MainColor":"242424","AccentColor":"db4467","BackgroundColor":"1c1c1c","OutlineColor":"373737"}') },
+		['Mint'] 			= { 5, httpService:JSONDecode('{"FontColor":"ffffff","MainColor":"242424","AccentColor":"3db488","BackgroundColor":"1c1c1c","OutlineColor":"373737"}') },
+		['Tokyo Night'] 	= { 6, httpService:JSONDecode('{"FontColor":"ffffff","MainColor":"191925","AccentColor":"6759b3","BackgroundColor":"16161f","OutlineColor":"323232"}') },
+		['Ubuntu'] 			= { 7, httpService:JSONDecode('{"FontColor":"ffffff","MainColor":"3e3e3e","AccentColor":"e2581e","BackgroundColor":"323232","OutlineColor":"191919"}') },
+		['Quartz'] 			= { 8, httpService:JSONDecode('{"FontColor":"ffffff","MainColor":"232330","AccentColor":"426e87","BackgroundColor":"1d1b26","OutlineColor":"27232f"}') },
 	}
 
-	local THEME_FIELDS = { 'FontColor', 'MainColor', 'AccentColor', 'BackgroundColor', 'OutlineColor', 'RiskColor' }
+	local THEME_FIELDS = { 'FontColor', 'MainColor', 'AccentColor', 'BackgroundColor', 'OutlineColor' }
 	local applyingScheme = false
 	local updateScheduled = false
-
-	local bgGui = nil
-	local bgFrame = nil
-	local bgBlur = nil
-	local bgColorCorrection = nil
-	local uiOpenWatcherStarted = false
-
-	local function getGuiParent()
-		if gethui then
-			local ok, hui = pcall(gethui)
-			if ok and hui then return hui end
-		end
-		local ok, cg = pcall(function() return coreGui end)
-		if ok and cg then
-			local testOk = pcall(function()
-				local _ = cg.Name
-			end)
-			if testOk then return cg end
-		end
-		local lp = players.LocalPlayer
-		return lp and lp:FindFirstChildOfClass('PlayerGui')
-	end
-
-	local function isLibraryOpen(lib)
-		if not lib then return false end
-		if type(lib.IsOpen) == 'boolean' then return lib.IsOpen end
-		if type(lib.Open) == 'boolean' then return lib.Open end
-		if type(lib.Toggled) == 'boolean' then return lib.Toggled end
-
-		local screenGui = lib.ScreenGui or (typeof(lib.Container) == 'Instance' and lib.Container:FindFirstAncestorOfClass('ScreenGui'))
-		if typeof(screenGui) == 'Instance' then
-			if not screenGui.Enabled then return false end
-			local mainFrame = lib.MainFrame or screenGui:FindFirstChild('MainFrame') or screenGui:FindFirstChild('Root')
-			if typeof(mainFrame) == 'Instance' and mainFrame:IsA('GuiObject') then
-				return mainFrame.Visible
-			end
-			return true
-		end
-
-		return true
-	end
-
-	local function ensureBackgroundInstances()
-		if bgFrame and bgFrame.Parent and bgBlur and bgBlur.Parent and bgColorCorrection and bgColorCorrection.Parent then
-			return
-		end
-
-		local parent = getGuiParent()
-		if not parent then return end
-
-		if not bgGui or not bgGui.Parent then
-			bgGui = Instance.new('ScreenGui')
-			bgGui.Name = 'GlowWare_ThemeBackground'
-			bgGui.ResetOnSpawn = false
-			bgGui.IgnoreGuiInset = true
-			bgGui.DisplayOrder = -10
-			bgGui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
-			bgGui.Enabled = false
-			bgGui.Parent = parent
-		end
-
-		if not bgFrame or not bgFrame.Parent then
-			bgFrame = Instance.new('Frame')
-			bgFrame.Name = 'Overlay'
-			bgFrame.Size = UDim2.fromScale(1, 1)
-			bgFrame.Position = UDim2.fromScale(0, 0)
-			bgFrame.BorderSizePixel = 0
-			bgFrame.BackgroundColor3 = ThemeManager.BackgroundSettings.Color
-			bgFrame.BackgroundTransparency = ThemeManager.BackgroundSettings.Transparency
-			bgFrame.Visible = false
-			bgFrame.Parent = bgGui
-		end
-
-		if not bgBlur or not bgBlur.Parent then
-			bgBlur = lighting:FindFirstChild('GlowWare_ThemeBlur') or Instance.new('BlurEffect')
-			bgBlur.Name = 'GlowWare_ThemeBlur'
-			bgBlur.Size = ThemeManager.BackgroundSettings.Blur
-			bgBlur.Enabled = false
-			bgBlur.Parent = lighting
-		end
-
-		if not bgColorCorrection or not bgColorCorrection.Parent then
-			bgColorCorrection = lighting:FindFirstChild('GlowWare_ThemeCC') or Instance.new('ColorCorrectionEffect')
-			bgColorCorrection.Name = 'GlowWare_ThemeCC'
-			bgColorCorrection.Enabled = false
-			bgColorCorrection.Parent = lighting
-		end
-	end
-
-	function ThemeManager:SetBackgroundVisible(visible)
-		ensureBackgroundInstances()
-		local show = (visible and self.BackgroundSettings.Enabled) and true or false
-
-		if bgGui then
-			bgGui.Enabled = show
-		end
-		if bgFrame then
-			bgFrame.Visible = show
-		end
-		if bgBlur then
-			bgBlur.Enabled = show and (self.BackgroundSettings.Blur > 0)
-		end
-		if bgColorCorrection then
-			bgColorCorrection.Enabled = show
-		end
-	end
-
-	function ThemeManager:ApplyBackgroundSettings()
-		ensureBackgroundInstances()
-		local s = self.BackgroundSettings
-
-		if bgFrame then
-			bgFrame.BackgroundColor3 = s.Color
-			bgFrame.BackgroundTransparency = math.clamp(s.Transparency, 0, 1)
-		end
-		if bgBlur then
-			bgBlur.Size = math.clamp(s.Blur, 0, 56)
-		end
-		if bgColorCorrection then
-			bgColorCorrection.Contrast = math.clamp((s.Contrast - 5) / 5, -1, 1)
-			bgColorCorrection.Saturation = math.clamp((s.Saturation - 5) / 5, -1, 1)
-			bgColorCorrection.Brightness = math.clamp(s.Brightness, -1, 1)
-		end
-
-		self:SetBackgroundVisible(isLibraryOpen(self.Library))
-	end
-
-	function ThemeManager:StartUiOpenWatcher()
-		if uiOpenWatcherStarted then return end
-		uiOpenWatcherStarted = true
-
-		task.spawn(function()
-			local lastState = nil
-			while true do
-				local lib = self.Library
-				if lib and lib.Unloaded then
-					self:DestroyBackground()
-					break
-				end
-
-				local open = isLibraryOpen(lib)
-				if open ~= lastState then
-					lastState = open
-					self:SetBackgroundVisible(open)
-				end
-				task.wait(0.05)
-			end
-		end)
-	end
-
-	function ThemeManager:DestroyBackground()
-		if bgGui then bgGui:Destroy(); bgGui = nil end
-		bgFrame = nil
-		if bgBlur then bgBlur:Destroy(); bgBlur = nil end
-		if bgColorCorrection then bgColorCorrection:Destroy(); bgColorCorrection = nil end
-	end
-
-	local function resolveTextObjects(target, defaultText)
-		local found = {}
-		local seen = {}
-
-		local function add(inst)
-			if typeof(inst) == 'Instance' and (inst:IsA('TextLabel') or inst:IsA('TextButton')) and not seen[inst] then
-				seen[inst] = true
-				found[#found + 1] = inst
-			end
-		end
-
-		if type(target) == 'table' then
-			add(target.TextLabel)
-			add(target.Label)
-			if typeof(target.Instance) == 'Instance' then
-				add(target.Instance)
-				for _, d in ipairs(target.Instance:GetDescendants()) do
-					if (d:IsA('TextLabel') or d:IsA('TextButton')) and (not defaultText or d.Text == defaultText or d.Text == 'Are you sure?') then
-						add(d)
-					end
-				end
-			end
-		elseif typeof(target) == 'Instance' then
-			add(target)
-			for _, d in ipairs(target:GetDescendants()) do
-				if (d:IsA('TextLabel') or d:IsA('TextButton')) and (not defaultText or d.Text == defaultText or d.Text == 'Are you sure?') then
-					add(d)
-				end
-			end
-		end
-
-		return found
-	end
-
-	function ThemeManager:RegisterRiskConfirm(target, opts)
-		if target == nil then return end
-		opts = opts or {}
-
-		local entry = self.RiskConfirmTargets[target]
-		if not entry then
-			entry = {
-				armed = false,
-				confirmText = opts.ConfirmText or 'Are you sure?',
-				defaultText = opts.DefaultText,
-				originalColors = {},
-			}
-			self.RiskConfirmTargets[target] = entry
-		else
-			if opts.ConfirmText then entry.confirmText = opts.ConfirmText end
-			if opts.DefaultText then entry.defaultText = opts.DefaultText end
-		end
-
-		for _, lbl in ipairs(resolveTextObjects(target, entry.defaultText)) do
-			if entry.originalColors[lbl] == nil then
-				entry.originalColors[lbl] = lbl.TextColor3
-			end
-		end
-
-		if entry.armed then
-			self:ApplyRiskColorToConfirm(target, self:GetRiskColor())
-		end
-
-		return entry
-	end
-
-	function ThemeManager:ApplyRiskColorToConfirm(target, color)
-		local risk = (typeof(color) == 'Color3') and color or self:GetRiskColor()
-		local entry = self.RiskConfirmTargets[target]
-		if not entry or not entry.armed then return end
-
-		if type(target) == 'table' and type(target.SetTextColor) == 'function' then
-			pcall(target.SetTextColor, target, risk)
-		end
-
-		for _, lbl in ipairs(resolveTextObjects(target, entry.defaultText)) do
-			if entry.originalColors[lbl] == nil then
-				entry.originalColors[lbl] = lbl.TextColor3
-			end
-			lbl.TextColor3 = risk
-		end
-	end
-
-	function ThemeManager:SetRiskConfirmState(target, armed, confirmText)
-		if target == nil then return end
-		local entry = self:RegisterRiskConfirm(target, { ConfirmText = confirmText })
-		entry.armed = armed and true or false
-
-		if entry.armed then
-			if type(target) == 'table' and type(target.SetText) == 'function' then
-				pcall(target.SetText, target, entry.confirmText)
-			end
-			for _, lbl in ipairs(resolveTextObjects(target, entry.defaultText)) do
-				if entry.originalColors[lbl] == nil then
-					entry.originalColors[lbl] = lbl.TextColor3
-				end
-				lbl.Text = entry.confirmText
-				lbl.TextColor3 = self:GetRiskColor()
-			end
-		else
-			if entry.defaultText and type(target) == 'table' and type(target.SetText) == 'function' then
-				pcall(target.SetText, target, entry.defaultText)
-			end
-			for lbl, origColor in pairs(entry.originalColors) do
-				if typeof(lbl) == 'Instance' and lbl.Parent then
-					if entry.defaultText and lbl.Text == entry.confirmText then
-						lbl.Text = entry.defaultText
-					end
-					lbl.TextColor3 = origColor
-				end
-			end
-		end
-	end
-
-	function ThemeManager:OnRiskColorChanged(callback)
-		if type(callback) ~= 'function' then return end
-		table.insert(self.RiskListeners, callback)
-		task.defer(function()
-			pcall(callback, self:GetRiskColor())
-		end)
-	end
-
-	function ThemeManager:GetRiskColor()
-		if Options and Options.RiskColor and typeof(Options.RiskColor.Value) == 'Color3' then
-			return Options.RiskColor.Value
-		end
-		if self.Library and typeof(self.Library.RiskColor) == 'Color3' then
-			return self.Library.RiskColor
-		end
-		return self.DefaultRiskColor
-	end
-
-	function ThemeManager:PushRiskColor(color)
-		local risk = (typeof(color) == 'Color3') and color or self:GetRiskColor()
-		if self.Library then
-			self.Library.RiskColor = risk
-		end
-
-		for target, entry in pairs(self.RiskConfirmTargets) do
-			if entry and entry.armed then
-				self:ApplyRiskColorToConfirm(target, risk)
-			end
-		end
-
-		local saveMgr = (getgenv and getgenv().SaveManager) or SaveManager
-		if saveMgr and type(saveMgr.ApplyRiskColor) == 'function' then
-			pcall(saveMgr.ApplyRiskColor, saveMgr, risk)
-		end
-
-		for i = #self.RiskListeners, 1, -1 do
-			local cb = self.RiskListeners[i]
-			local ok = pcall(cb, risk)
-			if not ok then
-				table.remove(self.RiskListeners, i)
-			end
-		end
-	end
 
 	function ThemeManager:AttachSaveManager(saveMgr)
 		local mgr = saveMgr or (getgenv and getgenv().SaveManager) or SaveManager
@@ -425,19 +97,8 @@ local ThemeManager = {} do
 			pcall(mgr.IgnoreThemeSettings, mgr)
 		end
 		if type(mgr.SetIgnoreIndexes) == 'function' then
-			pcall(mgr.SetIgnoreIndexes, mgr, { 'RiskColor', 'ThemeManager_ThemeString' })
+			pcall(mgr.SetIgnoreIndexes, mgr, { 'ThemeManager_ThemeString' })
 		end
-
-		local risk = self:GetRiskColor()
-		if type(mgr.ApplyRiskColor) == 'function' then
-			pcall(mgr.ApplyRiskColor, mgr, risk)
-		end
-
-		self:OnRiskColorChanged(function(color)
-			if type(mgr.ApplyRiskColor) == 'function' then
-				pcall(mgr.ApplyRiskColor, mgr, color)
-			end
-		end)
 	end
 
 	function ThemeManager:CollectScheme()
@@ -447,8 +108,6 @@ local ThemeManager = {} do
 				scheme[field] = Options[field].Value:ToHex()
 			elseif self.Library and typeof(self.Library[field]) == 'Color3' then
 				scheme[field] = self.Library[field]:ToHex()
-			elseif field == 'RiskColor' then
-				scheme[field] = self.DefaultRiskColor:ToHex()
 			end
 		end
 		return scheme
@@ -462,9 +121,6 @@ local ThemeManager = {} do
 			local opt = Options and Options[field]
 			if opt and self.Library and self.Library[field] ~= opt.Value then
 				self.Library[field] = opt.Value
-				changed = true
-			elseif self.Library and field == 'RiskColor' and not self.Library.RiskColor then
-				self.Library.RiskColor = self.DefaultRiskColor
 				changed = true
 			end
 		end
@@ -480,8 +136,6 @@ local ThemeManager = {} do
 				self.Library:UpdateColorsUsingRegistry()
 			end
 		end
-
-		self:PushRiskColor(self:GetRiskColor())
 	end
 
 	function ThemeManager:ThemeUpdate()
@@ -512,16 +166,6 @@ local ThemeManager = {} do
 						Options[field]:SetValueRGB(color)
 					end
 				end
-			end
-		end
-
-		if type(scheme.RiskColor) ~= 'string' then
-			local fallbackRisk = self.DefaultRiskColor
-			if self.Library then
-				self.Library.RiskColor = fallbackRisk
-			end
-			if Options and Options.RiskColor then
-				Options.RiskColor:SetValueRGB(fallbackRisk)
 			end
 		end
 		applyingScheme = false
@@ -623,68 +267,12 @@ local ThemeManager = {} do
 		writefile(self.Folder .. '/themes/default.txt', theme)
 	end
 
-	function ThemeManager:CreateBackgroundManager(groupbox)
-		local s = self.BackgroundSettings
-
-		groupbox:AddLabel('Background Color'):AddColorPicker('BG_Color', { Default = s.Color })
-		groupbox:AddSlider('BG_Transparency', { Text = 'Transparency', Default = s.Transparency, Min = 0, Max = 1, Rounding = 1 })
-		groupbox:AddSlider('BG_Blur', { Text = 'Blur', Default = s.Blur, Min = 0, Max = 50, Rounding = 0 })
-		groupbox:AddSlider('BG_Contrast', { Text = 'Contrast', Default = s.Contrast, Min = 0, Max = 10, Rounding = 0 })
-		groupbox:AddSlider('BG_Saturation', { Text = 'Saturation', Default = s.Saturation, Min = 0, Max = 10, Rounding = 0 })
-		groupbox:AddSlider('BG_Brightness', { Text = 'Brightness', Default = s.Brightness, Min = 0, Max = 1, Rounding = 2 })
-
-		if Options.BG_Color then
-			Options.BG_Color:OnChanged(function(val)
-				if typeof(val) == 'Color3' then
-					s.Color = val
-					self:ApplyBackgroundSettings()
-				end
-			end)
-		end
-		if Options.BG_Transparency then
-			Options.BG_Transparency:OnChanged(function(val)
-				s.Transparency = tonumber(val) or 0.7
-				self:ApplyBackgroundSettings()
-			end)
-		end
-		if Options.BG_Blur then
-			Options.BG_Blur:OnChanged(function(val)
-				s.Blur = tonumber(val) or 0
-				self:ApplyBackgroundSettings()
-			end)
-		end
-		if Options.BG_Contrast then
-			Options.BG_Contrast:OnChanged(function(val)
-				s.Contrast = tonumber(val) or 0
-				self:ApplyBackgroundSettings()
-			end)
-		end
-		if Options.BG_Saturation then
-			Options.BG_Saturation:OnChanged(function(val)
-				s.Saturation = tonumber(val) or 0
-				self:ApplyBackgroundSettings()
-			end)
-		end
-		if Options.BG_Brightness then
-			Options.BG_Brightness:OnChanged(function(val)
-				s.Brightness = tonumber(val) or 0
-				self:ApplyBackgroundSettings()
-			end)
-		end
-
-		self:ApplyBackgroundSettings()
-		self:StartUiOpenWatcher()
-	end
-
 	function ThemeManager:CreateThemeManager(groupbox)
-		local initialRisk = (self.Library and self.Library.RiskColor) or self.DefaultRiskColor
-
 		groupbox:AddLabel('Background color'):AddColorPicker('BackgroundColor', { Default = self.Library.BackgroundColor })
 		groupbox:AddLabel('Main color'):AddColorPicker('MainColor', { Default = self.Library.MainColor })
 		groupbox:AddLabel('Accent color'):AddColorPicker('AccentColor', { Default = self.Library.AccentColor })
 		groupbox:AddLabel('Outline color'):AddColorPicker('OutlineColor', { Default = self.Library.OutlineColor })
 		groupbox:AddLabel('Font color'):AddColorPicker('FontColor', { Default = self.Library.FontColor })
-		groupbox:AddLabel('Risk color'):AddColorPicker('RiskColor', { Default = initialRisk })
 
 		local ThemesArray = {}
 		for Name, _ in next, self.BuiltInThemes do
@@ -802,17 +390,8 @@ local ThemeManager = {} do
 
 		for _, field in next, THEME_FIELDS do
 			local opt = Options[field]
-			if opt then
-				if opt.OnChanged then
-					opt:OnChanged(UpdateTheme)
-				end
-				if field == 'RiskColor' and opt.Changed and type(opt.Changed.Connect) == 'function' then
-					opt.Changed:Connect(function(val)
-						if typeof(val) == 'Color3' then
-							self:PushRiskColor(val)
-						end
-					end)
-				end
+			if opt and opt.OnChanged then
+				opt:OnChanged(UpdateTheme)
 			end
 		end
 
@@ -869,10 +448,6 @@ local ThemeManager = {} do
 
 	function ThemeManager:SetLibrary(lib)
 		self.Library = lib
-		if self.Library and not self.Library.RiskColor then
-			self.Library.RiskColor = self.DefaultRiskColor
-		end
-		self:StartUiOpenWatcher()
 	end
 
 	function ThemeManager:BuildFolderTree()
@@ -899,49 +474,23 @@ local ThemeManager = {} do
 		self:BuildFolderTree()
 	end
 
-	local function createThemeAndBackgroundTabs(tab)
-		if type(tab.AddLeftTabbox) == 'function' then
-			local tabbox = tab:AddLeftTabbox()
-			return tabbox:AddTab('Themes'), tabbox:AddTab('Background')
-		end
-
-		if type(tab.AddTabbox) == 'function' then
-			local tabbox = tab:AddTabbox()
-			return tabbox:AddTab('Themes'), tabbox:AddTab('Background')
-		end
-
-		return tab:AddLeftGroupbox('Themes'), tab:AddRightGroupbox('Background')
-	end
-
 	function ThemeManager:CreateGroupBox(tab)
 		assert(self.Library, 'Must set ThemeManager.Library first!')
-		local themesTarget = createThemeAndBackgroundTabs(tab)
-		return themesTarget
+		return tab:AddLeftGroupbox('Themes')
 	end
 
-	function ThemeManager:CreateBackgroundGroupBox(tab)
+	function ThemeManager:ApplyToTab(tab)
 		assert(self.Library, 'Must set ThemeManager.Library first!')
-		local _, bgTarget = createThemeAndBackgroundTabs(tab)
-		return bgTarget
+		local groupbox = self:CreateGroupBox(tab)
+		self:CreateThemeManager(groupbox)
 	end
 
-	function ThemeManager:ApplyToTab(tab, backgroundGroupbox)
-		assert(self.Library, 'Must set ThemeManager.Library first!')
-		local themesTarget, bgTarget = createThemeAndBackgroundTabs(tab)
-		self:CreateThemeManager(themesTarget)
-		self:CreateBackgroundManager(backgroundGroupbox or bgTarget)
-	end
-
-	function ThemeManager:ApplyToGroupbox(groupbox, backgroundGroupbox)
+	function ThemeManager:ApplyToGroupbox(groupbox)
 		assert(self.Library, 'Must set ThemeManager.Library first!')
 		self:CreateThemeManager(groupbox)
-
-		if backgroundGroupbox then
-			self:CreateBackgroundManager(backgroundGroupbox)
-		end
 	end
 
-	function ThemeManager:Use(library, folder, target, saveManager, backgroundTarget)
+	function ThemeManager:Use(library, folder, target, saveManager)
 		if library then
 			self:SetLibrary(library)
 		end
@@ -950,9 +499,9 @@ local ThemeManager = {} do
 		end
 		if target then
 			if type(target) == 'table' and type(target.AddLeftGroupbox) == 'function' then
-				self:ApplyToTab(target, backgroundTarget)
+				self:ApplyToTab(target)
 			else
-				self:ApplyToGroupbox(target, backgroundTarget)
+				self:ApplyToGroupbox(target)
 			end
 		end
 		self:AttachSaveManager(saveManager)
