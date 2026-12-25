@@ -253,7 +253,7 @@ local SaveManager = {} do
 	end
 
 	function SaveManager:Save(name)
-		if not name then
+		if not name or name == '' then
 			return false, 'no config file is selected'
 		end
 
@@ -270,7 +270,7 @@ local SaveManager = {} do
 	end
 
 	function SaveManager:Load(name)
-		if not name then
+		if not name or name == '' then
 			return false, 'no config file is selected'
 		end
 
@@ -281,6 +281,36 @@ local SaveManager = {} do
 		if not success then return false, 'decode error' end
 
 		return self:ApplyTable(decoded)
+	end
+
+	function SaveManager:Delete(name)
+		if not name or name == '' then
+			return false, 'no config file is selected'
+		end
+
+		local file = self.Folder .. '/settings/' .. name .. '.json'
+		if not isfile(file) then
+			return false, 'invalid file'
+		end
+
+		if type(delfile) ~= 'function' then
+			return false, 'delfile not supported by executor'
+		end
+
+		local ok, err = pcall(delfile, file)
+		if not ok then
+			return false, tostring(err)
+		end
+
+		local autoloadPath = self.Folder .. '/settings/autoload.txt'
+		if isfile(autoloadPath) and readfile(autoloadPath) == name then
+			pcall(delfile, autoloadPath)
+			if SaveManager.AutoloadLabel then
+				SaveManager.AutoloadLabel:SetText('Current autoload config: none')
+			end
+		end
+
+		return true
 	end
 
 	function SaveManager:IgnoreThemeSettings()
@@ -348,6 +378,51 @@ local SaveManager = {} do
 		end
 	end
 
+	local function setButtonLabel(button, text)
+		if not button then return end
+		if button.SetText then
+			pcall(button.SetText, button, text)
+		end
+		local label = button.TextLabel or button.Label or (button.Instance and (button.Instance:FindFirstChildOfClass('TextLabel') or button.Instance:FindFirstChildOfClass('TextButton')))
+		if label and (label:IsA('TextLabel') or label:IsA('TextButton')) then
+			label.Text = text
+		end
+	end
+
+	local function createConfirmButton(section, defaultText, timeout, callback)
+		local armed = false
+		local token = 0
+		local button
+
+		local function reset()
+			armed = false
+			setButtonLabel(button, defaultText)
+		end
+
+		button = section:AddButton(defaultText, function()
+			if not armed then
+				armed = true
+				token += 1
+				local myToken = token
+				setButtonLabel(button, 'Are you sure?')
+
+				task.delay(timeout or 1, function()
+					if armed and token == myToken then
+						reset()
+					end
+				end)
+				return
+			end
+
+			reset()
+			if callback then
+				callback()
+			end
+		end)
+
+		return button
+	end
+
 	function SaveManager:BuildConfigSection(tab)
 		assert(self.Library, 'Must set SaveManager.Library')
 
@@ -385,8 +460,11 @@ local SaveManager = {} do
 			self.Library:Notify(string.format('Loaded config %q', name))
 		end)
 
-		section:AddButton('Overwrite config', function()
+		local overwriteBtn = createConfirmButton(section, 'Overwrite config', 1, function()
 			local name = Options.SaveManager_ConfigList.Value
+			if not name then
+				return self.Library:Notify('No config file is selected', 2.5)
+			end
 
 			local success, err = self:Save(name)
 			if not success then
@@ -395,6 +473,27 @@ local SaveManager = {} do
 
 			self.Library:Notify(string.format('Overwrote config %q', name))
 		end)
+
+		local deleteBtn = createConfirmButton(section, 'Delete config', 1, function()
+			local name = Options.SaveManager_ConfigList.Value
+			if not name then
+				return self.Library:Notify('No config file is selected', 2.5)
+			end
+
+			local success, err = self:Delete(name)
+			if not success then
+				return self.Library:Notify('Failed to delete config: ' .. err)
+			end
+
+			self.Library:Notify(string.format('Deleted config %q', name))
+			Options.SaveManager_ConfigList:SetValues(self:RefreshConfigList())
+			Options.SaveManager_ConfigList:SetValue(nil)
+		end)
+
+		-- Pair Delete config beside Overwrite config if your Linoria fork supports AddButton chaining
+		if overwriteBtn and overwriteBtn.AddButton and not deleteBtn then
+			-- no-op fallback
+		end
 
 		section:AddButton('Refresh list', function()
 			Options.SaveManager_ConfigList:SetValues(self:RefreshConfigList())
@@ -417,14 +516,23 @@ local SaveManager = {} do
 			self.Library:Notify('removed autoload')
 		end)
 
+		SaveManager.AutoloadLabel = section:AddLabel('Current autoload config: none', true)
+
+		if isfile(self.Folder .. '/settings/autoload.txt') then
+			local name = readfile(self.Folder .. '/settings/autoload.txt')
+			SaveManager.AutoloadLabel:SetText('Current autoload config: ' .. name)
+		end
+
 		section:AddDivider()
 
 		local syncingTextbox = false
 		local lastAppliedString = nil
 
+		section:AddLabel('Import from clipboard')
+
 		local configInput = section:AddInput('SaveManager_ConfigString', {
-			Text = 'Paste config',
-			Placeholder = 'Paste CFG1:... or JSON here',
+			Text = '',
+			Placeholder = 'Paste config here...',
 			Finished = true,
 		})
 
@@ -444,7 +552,7 @@ local SaveManager = {} do
 			end
 		end
 
-		section:AddButton('Copy config', function()
+		section:AddButton('Copy config to clipboard', function()
 			local exported, err = self:ExportString()
 			if not exported then
 				return self.Library:Notify('Export failed: ' .. tostring(err), 3)
@@ -482,7 +590,7 @@ local SaveManager = {} do
 		task.spawn(function()
 			local function findBox(root)
 				for _, desc in ipairs(root:GetDescendants()) do
-					if desc:IsA('TextBox') and desc.PlaceholderText == 'Paste CFG1:... or JSON here' then
+					if desc:IsA('TextBox') and desc.PlaceholderText == 'Paste config here...' then
 						return desc
 					end
 				end
@@ -513,13 +621,6 @@ local SaveManager = {} do
 				end)
 			end
 		end)
-
-		SaveManager.AutoloadLabel = section:AddLabel('Current autoload config: none', true)
-
-		if isfile(self.Folder .. '/settings/autoload.txt') then
-			local name = readfile(self.Folder .. '/settings/autoload.txt')
-			SaveManager.AutoloadLabel:SetText('Current autoload config: ' .. name)
-		end
 
 		SaveManager:SetIgnoreIndexes({
 			'SaveManager_ConfigList',
