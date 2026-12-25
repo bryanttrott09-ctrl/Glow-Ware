@@ -453,22 +453,12 @@ local SaveManager = {} do
 		local armed = false
 		local token = 0
 
-		local function resetLabel()
-			armed = false
+		local function setLabel(text)
 			local lbl = button and (button.TextLabel or (button.Instance and button.Instance:FindFirstChildWhichIsA('TextLabel', true)))
 			if lbl then
-				lbl.Text = defaultText
+				lbl.Text = text
 			elseif button and typeof(button.SetText) == 'function' then
-				button:SetText(defaultText)
-			end
-		end
-
-		local function setConfirmLabel()
-			local lbl = button and (button.TextLabel or (button.Instance and button.Instance:FindFirstChildWhichIsA('TextLabel', true)))
-			if lbl then
-				lbl.Text = confirmText
-			elseif button and typeof(button.SetText) == 'function' then
-				button:SetText(confirmText)
+				button:SetText(text)
 			end
 		end
 
@@ -477,19 +467,47 @@ local SaveManager = {} do
 				armed = true
 				token += 1
 				local myToken = token
-				setConfirmLabel()
+				setLabel(confirmText)
 
 				task.delay(timeout or 1, function()
 					if myToken == token and armed then
-						resetLabel()
+						armed = false
+						setLabel(defaultText)
 					end
 				end)
 				return
 			end
 
 			token += 1
-			resetLabel()
+			armed = false
+			setLabel(defaultText)
 			onConfirmed()
+		end)
+	end
+
+	local function fitGroupboxAndButtons(section)
+		task.defer(function()
+			local root = section and (section.Holder or section.Container or section.Instance or section.Frame)
+			if typeof(root) ~= 'Instance' then return end
+
+			if root:IsA('ScrollingFrame') then
+				root.ScrollingEnabled = true
+				root.AutomaticCanvasSize = Enum.AutomaticSize.Y
+				root.ScrollBarThickness = 4
+			elseif root:IsA('GuiObject') then
+				root.AutomaticSize = Enum.AutomaticSize.Y
+			end
+
+			for _, desc in ipairs(root:GetDescendants()) do
+				if desc:IsA('TextLabel') or desc:IsA('TextButton') then
+					if desc.Text == 'Overwrite config' then
+						desc.TextTruncate = Enum.TextTruncate.None
+						if desc.TextSize > 13 then
+							desc.TextSize = 13
+						end
+					end
+				end
+			end
 		end)
 	end
 
@@ -688,6 +706,8 @@ local SaveManager = {} do
 				end)
 			end
 		end)
+
+		fitGroupboxAndButtons(section)
 
 		SaveManager:SetIgnoreIndexes({
 			'SaveManager_ConfigList',
