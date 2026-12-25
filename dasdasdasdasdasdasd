@@ -318,6 +318,9 @@ local SpooferTab = Tabs.SpooferTab
 --!native
 --!optimize 2
 
+--!native
+--!optimize 2
+
 local Players = game:GetService("Players")
 local UserInputService = game:GetService("UserInputService")
 local RunService = game:GetService("RunService")
@@ -335,6 +338,7 @@ end
 
 local connections = {}
 local guiCleanup = nil
+local isLoadingConfig = false
 
 envRoot._GlowAimCleanup = function()
 	for i = 1, #connections do
@@ -431,7 +435,7 @@ local State = {
 State.FirstPerson = State.ViewModels and State.ViewModels:FindFirstChild("FirstPerson")
 
 local closestPartBudget = {
-	maxMeshScansPerTick = 4,
+	maxMeshScansPerTick = 6,
 }
 
 local function getCamera()
@@ -465,6 +469,7 @@ local function getLibraryTable()
 end
 
 local function refreshDependencyBoxes()
+	if isLoadingConfig then return end
 	local lib = getLibraryTable()
 	if type(lib) == "table" and type(lib.UpdateDependencyBoxes) == "function" then
 		pcall(lib.UpdateDependencyBoxes, lib)
@@ -1246,7 +1251,7 @@ do
 	local manipFilter = {}
 	local lastManipCam, lastManipChar, lastManipVM = nil, nil, nil
 	local manipOffsets = nil
-	local lastManipCacheKey, lastManipCacheTime, lastManipCacheResult = nil, 0, nil
+	local lastManipCacheKey, lastManipCachePart, lastManipCacheTime, lastManipCacheResult = nil, nil, 0, nil
 
 	local function getManipOffsets()
 		if manipOffsets then return manipOffsets end
@@ -1299,9 +1304,9 @@ do
 		return false, nil
 	end
 
-	local function manipulateSight(origin, targetPos, character, cam, now)
+	local function manipulateSight(origin, targetPos, targetPart, character, cam, now)
 		local t = now or os.clock()
-		if lastManipCacheKey == character and (t - lastManipCacheTime) < 0.14 and lastManipCacheResult then
+		if lastManipCacheKey == character and lastManipCachePart == targetPart and (t - lastManipCacheTime) < 0.14 and lastManipCacheResult then
 			local cached = lastManipCacheResult
 			if sightClear(cached.origin or origin, targetPos) then
 				return true, cached
@@ -1309,38 +1314,38 @@ do
 		end
 		syncManipFilter(cam)
 		if sightClear(origin, targetPos) then
-			lastManipCacheKey, lastManipCacheTime, lastManipCacheResult = character, t, nil
+			lastManipCacheKey, lastManipCachePart, lastManipCacheTime, lastManipCacheResult = character, targetPart, t, nil
 			return true, nil
 		end
 		local _, floor = sightClear(origin, origin + Vector3.new(0, -5, 0))
 		local ground = floor and floor.Instance
 		if not floor or not ground or not ground:IsA("BasePart") then
 			local ok, m = manipAround(origin, targetPos)
-			lastManipCacheKey, lastManipCacheTime, lastManipCacheResult = character, t, ok and m or nil
+			lastManipCacheKey, lastManipCachePart, lastManipCacheTime, lastManipCacheResult = character, targetPart, t, ok and m or nil
 			return ok, m
 		end
 		local depth = floor.Distance + math.min(ground.Size.Y * 0.99, 9.5 - floor.Distance)
 		local below = origin + Vector3.new(0, -depth, 0)
 		if sightClear(below, targetPos) then
-			local m = { origin = below }
-			lastManipCacheKey, lastManipCacheTime, lastManipCacheResult = character, t, m
+			local m = { origin = below, part = targetPart }
+			lastManipCacheKey, lastManipCachePart, lastManipCacheTime, lastManipCacheResult = character, targetPart, t, m
 			return true, m
 		end
 
-		local body = character and character:FindFirstChild("HitboxBody")
+		local body = targetPart or (character and character:FindFirstChild("HitboxBody"))
 		if not body or not body:IsA("BasePart") then
 			local ok, m = manipAround(origin, targetPos)
-			lastManipCacheKey, lastManipCacheTime, lastManipCacheResult = character, t, ok and m or nil
+			lastManipCacheKey, lastManipCachePart, lastManipCacheTime, lastManipCacheResult = character, targetPart, t, ok and m or nil
 			return ok, m
 		end
 		local drop = Vector3.new(0, -body.Size.Y / 2.01, 0)
 		if not sightClear(below, body.Position + drop) then
 			local ok, m = manipAround(origin, targetPos)
-			lastManipCacheKey, lastManipCacheTime, lastManipCacheResult = character, t, ok and m or nil
+			lastManipCacheKey, lastManipCachePart, lastManipCacheTime, lastManipCacheResult = character, targetPart, t, ok and m or nil
 			return ok, m
 		end
 		local m = { origin = below, part = body, hitOffset = drop }
-		lastManipCacheKey, lastManipCacheTime, lastManipCacheResult = character, t, m
+		lastManipCacheKey, lastManipCachePart, lastManipCacheTime, lastManipCacheResult = character, targetPart, t, m
 		return true, m
 	end
 
@@ -1400,13 +1405,10 @@ do
 		return isKeybindHeld("SilentAimKeybind", now)
 	end
 
+	-- Closest Part Target now takes priority and composes cleanly with Manipulation
 	local function getSilentPart(entity, cx, cy, cam, camPos, maxWorldDistSq, fovRadius, now, budget)
 		if not entity then return nil end
 		local activeCam = cam or getCamera()
-		if Config.SilentAimManipulationToggle then
-			local mh = entity:FindFirstChild("HitboxHead")
-			if mh and mh:IsA("BasePart") then return mh end
-		end
 		if Config.SilentAimClosestPart and activeCam then
 			local best = scanClosestPartFast(State.SilentClosestCache, entity, cx, cy, activeCam, camPos, maxWorldDistSq, fovRadius, now, budget)
 			if best then return best end
@@ -1418,6 +1420,10 @@ do
 		if Config.SilentAimPart == "Random" then
 			local rnd = pickRandomBone(entity)
 			if rnd then return rnd end
+		end
+		if Config.SilentAimManipulationToggle then
+			local mh = entity:FindFirstChild("HitboxHead")
+			if mh and mh:IsA("BasePart") then return mh end
 		end
 		local parts = getCachedEntityParts(entity)
 		return parts[1]
@@ -1440,12 +1446,14 @@ do
 
 		local manipInfo, finalPart = nil, part
 		if Config.SilentAimManipulationToggle then
-			local okReach, manip = manipulateSight(orig, pos, character, activeCam, now)
+			local okReach, manip = manipulateSight(orig, pos, part, character, activeCam, now)
 			if okReach and manip then
 				manipInfo = manip
 				if manip.part and manip.part:IsA("BasePart") then
 					finalPart = manip.part
-					pos = manip.part.Position
+					if manip.hitOffset then
+						pos = manip.part.Position + manip.hitOffset
+					end
 				end
 			end
 		end
@@ -1761,7 +1769,7 @@ do
 			scanSilentTarget(t, cam, vp, false)
 		end
 
-		if isUIOpen(t) or not Config.AimbotToggle or not isKeybindHeld("AimbotKeybind", t) or (Config.AimbotDisableOnFlash and isFlashing(t)) then
+		if isLoadingConfig or isUIOpen(t) or not Config.AimbotToggle or not isKeybindHeld("AimbotKeybind", t) or (Config.AimbotDisableOnFlash and isFlashing(t)) then
 			resetAimbot()
 		elseif cam then
 			local camCF = cam.CFrame
@@ -2086,12 +2094,12 @@ do
 		local box = type(t) == "table" and t.Aimbot and t.Aimbot:AddRightGroupbox("Modifications")
 		if not box then return end
 
-		box:AddToggle("CombMod_RapidFire", { Text = "Enable Rapid Fire", Default = false, Callback = function(v) CM.RapidFire = v end })
-		box:AddSlider("CombMod_RapidFireSpeed", { Text = "Rapid Fire Speed", Default = 100, Min = 0, Max = 100, Rounding = 0, Compact = false, Callback = function(v) CM.RapidFireSpeed = v end })
+		box:AddToggle("CombMod_RapidFire", { Text = "Enable Rapid Fire", Default = false, Callback = function(v) CM.RapidFire = (v == true) end })
+		box:AddSlider("CombMod_RapidFireSpeed", { Text = "Rapid Fire Speed", Default = 100, Min = 0, Max = 100, Rounding = 0, Compact = false, Callback = function(v) CM.RapidFireSpeed = tonumber(v) or 100 end })
 		box:AddToggle("CombMod_NoSpread", { Text = "Enable No Spread", Default = false, Callback = function(v) CM.NoSpread = (v == true) end })
-		box:AddToggle("CombMod_NoRecoil", { Text = "Enable No Recoil", Default = false, Callback = function(v) CM.NoRecoil = v end })
-		box:AddToggle("CombMod_FullAuto", { Text = "Enable Full Auto", Default = false, Callback = function(v) applyFullAutoState(v) end })
-		box:AddToggle("CombMod_AlwaysBackstab", { Text = "Enable Always Backstab", Default = false, Callback = function(v) CM.AlwaysBackstab = v end })
+		box:AddToggle("CombMod_NoRecoil", { Text = "Enable No Recoil", Default = false, Callback = function(v) CM.NoRecoil = (v == true) end })
+		box:AddToggle("CombMod_FullAuto", { Text = "Enable Full Auto", Default = false, Callback = function(v) applyFullAutoState(v == true) end })
+		box:AddToggle("CombMod_AlwaysBackstab", { Text = "Enable Always Backstab", Default = false, Callback = function(v) CM.AlwaysBackstab = (v == true); if not v then stopBackstab(backstabLoopId) end end })
 		box:AddToggle("CombMod_NoMuzzleFlash", {
 			Text = "Enable No Muzzle Flash", Default = false,
 			Callback = function(v)
@@ -2117,23 +2125,23 @@ do
 		local sBox = tabbox:AddTab("Silent Aim")
 		local aBox = tabbox:AddTab("Aimbot")
 
-		local sTgl = sBox:AddToggle("SilentAimTrigger", { Text = "Enable Silent Aim", Default = false, Callback = function(v) Config.SilentAimToggle = v end })
+		local sTgl = sBox:AddToggle("SilentAimTrigger", { Text = "Enable Silent Aim", Default = false, Callback = function(v) Config.SilentAimToggle = (v == true) end })
 		sTgl:AddKeyPicker("SilentAimKeybind", { Default = "...", SyncToggleState = false, Mode = "Always", Text = "Silent Aim" })
-		sBox:AddToggle("SilentAimTeamCheck", { Text = "Team Check", Default = false, Callback = function(v) Config.SilentAimTeamCheck = v end })
-		sBox:AddToggle("SilentAimWallCheck", { Text = "Wall Check", Default = true, Callback = function(v) Config.SilentAimWallCheck = v end })
-		sBox:AddToggle("SilentAimClosestPartToggle", { Text = "Closest Part Target", Default = false, Callback = function(v) Config.SilentAimClosestPart = v end })
-		sBox:AddToggle("SilentAimClosestPlayerToggle", { Text = "Closest Player (Crosshair)", Default = false, Callback = function(v) Config.SilentAimClosestPlayer = v end })
-		sBox:AddToggle("SilentAimClosestPosToggle", { Text = "Closest Position", Default = false, Callback = function(v) Config.SilentAimClosestPos = v end })
-		sBox:AddToggle("SilentAimPredictionToggle", { Text = "Prediction", Default = false, Callback = function(v) Config.SilentAimPredictionToggle = v end })
-		sBox:AddSlider("SilentAimPredictionAmount", { Text = "Prediction Strength", Default = 15, Min = 1, Max = 100, Rounding = 0, Callback = function(v) Config.SilentAimPredictionAmount = v end })
-		sBox:AddToggle("SilentAimManipulationToggle", { Text = "Manipulation", Default = false, Callback = function(v) Config.SilentAimManipulationToggle = v; refreshDependencyBoxes() end })
-		sBox:AddSlider("SilentAimHitChance", { Text = "Hit Chance Percentage", Default = 100, Min = 0, Max = 100, Rounding = 0, Suffix = "%", Callback = function(v) Config.SilentAimHitChance = v end })
-		sBox:AddSlider("SilentAimMaxDistance", { Text = "Max Silent Aim Distance", Default = 200, Min = 0, Max = 5000, Rounding = 0, Suffix = " studs", Callback = function(v) Config.SilentAimMaxDistance = v end })
+		sBox:AddToggle("SilentAimTeamCheck", { Text = "Team Check", Default = false, Callback = function(v) Config.SilentAimTeamCheck = (v == true) end })
+		sBox:AddToggle("SilentAimWallCheck", { Text = "Wall Check", Default = true, Callback = function(v) Config.SilentAimWallCheck = (v == true) end })
+		sBox:AddToggle("SilentAimClosestPartToggle", { Text = "Closest Part Target", Default = false, Callback = function(v) Config.SilentAimClosestPart = (v == true); table.clear(State.SilentClosestCache) end })
+		sBox:AddToggle("SilentAimClosestPlayerToggle", { Text = "Closest Player (Crosshair)", Default = false, Callback = function(v) Config.SilentAimClosestPlayer = (v == true) end })
+		sBox:AddToggle("SilentAimClosestPosToggle", { Text = "Closest Position", Default = false, Callback = function(v) Config.SilentAimClosestPos = (v == true) end })
+		sBox:AddToggle("SilentAimPredictionToggle", { Text = "Prediction", Default = false, Callback = function(v) Config.SilentAimPredictionToggle = (v == true) end })
+		sBox:AddSlider("SilentAimPredictionAmount", { Text = "Prediction Strength", Default = 15, Min = 1, Max = 100, Rounding = 0, Callback = function(v) Config.SilentAimPredictionAmount = tonumber(v) or 15 end })
+		sBox:AddToggle("SilentAimManipulationToggle", { Text = "Manipulation", Default = false, Callback = function(v) Config.SilentAimManipulationToggle = (v == true); State.ManipDirty = true; refreshDependencyBoxes() end })
+		sBox:AddSlider("SilentAimHitChance", { Text = "Hit Chance Percentage", Default = 100, Min = 0, Max = 100, Rounding = 0, Suffix = "%", Callback = function(v) Config.SilentAimHitChance = tonumber(v) or 100 end })
+		sBox:AddSlider("SilentAimMaxDistance", { Text = "Max Silent Aim Distance", Default = 200, Min = 0, Max = 5000, Rounding = 0, Suffix = " studs", Callback = function(v) Config.SilentAimMaxDistance = tonumber(v) or 200 end })
 		sBox:AddDropdown("SilentAimPart", { Text = "Target Bone Part", Default = "Head", Values = TargetBones, Callback = function(v) Config.SilentAimPart = v end })
 		sBox:AddLabel("Targeting")
-		sBox:AddToggle("SilentDisableOnFlash", { Text = "Disable On Flash", Default = false, Callback = function(v) Config.SilentDisableOnFlash = v end })
+		sBox:AddToggle("SilentDisableOnFlash", { Text = "Disable On Flash", Default = false, Callback = function(v) Config.SilentDisableOnFlash = (v == true) end })
 
-		local sIgn = sBox:AddToggle("SilentIgnoreProtected", { Text = "Ignore Protected", Default = false, Callback = function(v) Config.SilentIgnoreProtected = v; refreshDependencyBoxes() end })
+		local sIgn = sBox:AddToggle("SilentIgnoreProtected", { Text = "Ignore Protected", Default = false, Callback = function(v) Config.SilentIgnoreProtected = (v == true); refreshDependencyBoxes() end })
 		local sProtBox = sBox:AddDependencyBox()
 		sProtBox:AddDropdown("SilentProtectedTypes", { Text = "Protected Types", Values = ProtectedOptions, Default = {}, Multi = true, Callback = function(v) Config.SilentProtectedTypes = v or {} end })
 		if sIgn then sProtBox:SetupDependencies({ { sIgn, true } }) end
@@ -2142,8 +2150,8 @@ do
 		local sShow = sBox:AddToggle("ShowFOV", {
 			Text = "show fov", Default = false,
 			Callback = function(val)
-				Config.SilentAimShowFOV = val
-				sFOV.container.Visible = val
+				Config.SilentAimShowFOV = (val == true)
+				sFOV.container.Visible = (val == true)
 				if not val then
 					sFOV.cfg.OutlineColor1 = Color3.fromRGB(255, 255, 255)
 					sFOV.cfg.OutlineColor2 = Color3.fromRGB(255, 255, 255)
@@ -2156,7 +2164,7 @@ do
 
 		local sFBox = sBox:AddDependencyBox()
 		sFBox:AddDropdown("SilentAimFOVType", { Text = "FOV Type", Default = "static", Values = { "static", "follow muzzle" }, Callback = function(v) Config.SilentAimFOVType = v end })
-		sFBox:AddSlider("FOVRadius", { Text = "fov radius", Default = 150, Min = 10, Max = 1000, Rounding = 0, Compact = true, Callback = function(val) Config.SilentAimFOVSize = val end })
+		sFBox:AddSlider("FOVRadius", { Text = "fov radius", Default = 150, Min = 10, Max = 1000, Rounding = 0, Compact = true, Callback = function(val) Config.SilentAimFOVSize = tonumber(val) or 150 end })
 
 		local sThickTgl = sFBox:AddToggle("EnableSilentFOVOutlineThickness", {
 			Text = "enable outline thickness", Default = false,
@@ -2276,29 +2284,29 @@ do
 		if sSpinTgl then sSpinBox:SetupDependencies({ { sSpinTgl, true } }) end
 		if sShow then sFBox:SetupDependencies({ { sShow, true } }) end
 
-		local aTgl = aBox:AddToggle("AimbotTrigger", { Text = "Enable Aimbot", Default = false, Callback = function(v) Config.AimbotToggle = v end })
+		local aTgl = aBox:AddToggle("AimbotTrigger", { Text = "Enable Aimbot", Default = false, Callback = function(v) Config.AimbotToggle = (v == true) end })
 		aTgl:AddKeyPicker("AimbotKeybind", { Default = "...", SyncToggleState = false, Mode = "Always", Text = "Aimbot" })
-		aBox:AddToggle("AimbotTeamCheck", { Text = "Team Check", Default = false, Callback = function(v) Config.AimbotTeamCheck = v end })
-		aBox:AddToggle("AimbotWallCheck", { Text = "Wall Check", Default = true, Callback = function(v) Config.AimbotWallCheck = v end })
-		aBox:AddToggle("AimbotClosestPartToggle", { Text = "Closest Part Target", Default = false, Callback = function(v) Config.AimbotClosestPart = v end })
-		aBox:AddToggle("AimbotClosestPlayerToggle", { Text = "Closest Player (Crosshair)", Default = false, Callback = function(v) Config.AimbotClosestPlayer = v end })
-		aBox:AddToggle("AimbotPredictionToggle", { Text = "Prediction", Default = false, Callback = function(v) Config.AimbotPredictionToggle = v end })
-		aBox:AddSlider("AimbotPredictionAmount", { Text = "Prediction Strength", Default = 15, Min = 1, Max = 100, Rounding = 0, Callback = function(v) Config.AimbotPredictionAmount = v end })
+		aBox:AddToggle("AimbotTeamCheck", { Text = "Team Check", Default = false, Callback = function(v) Config.AimbotTeamCheck = (v == true) end })
+		aBox:AddToggle("AimbotWallCheck", { Text = "Wall Check", Default = true, Callback = function(v) Config.AimbotWallCheck = (v == true) end })
+		aBox:AddToggle("AimbotClosestPartToggle", { Text = "Closest Part Target", Default = false, Callback = function(v) Config.AimbotClosestPart = (v == true); table.clear(State.ClosestCache) end })
+		aBox:AddToggle("AimbotClosestPlayerToggle", { Text = "Closest Player (Crosshair)", Default = false, Callback = function(v) Config.AimbotClosestPlayer = (v == true) end })
+		aBox:AddToggle("AimbotPredictionToggle", { Text = "Prediction", Default = false, Callback = function(v) Config.AimbotPredictionToggle = (v == true) end })
+		aBox:AddSlider("AimbotPredictionAmount", { Text = "Prediction Strength", Default = 15, Min = 1, Max = 100, Rounding = 0, Callback = function(v) Config.AimbotPredictionAmount = tonumber(v) or 15 end })
 
-		local aDelTgl = aBox:AddToggle("AimbotDelayPositionToggle", { Text = "Delay Position", Default = false, Callback = function(v) Config.AimbotDelayPositionToggle = v; refreshDependencyBoxes() end })
+		local aDelTgl = aBox:AddToggle("AimbotDelayPositionToggle", { Text = "Delay Position", Default = false, Callback = function(v) Config.AimbotDelayPositionToggle = (v == true); refreshDependencyBoxes() end })
 		local aDelBox = aBox:AddDependencyBox()
 		aDelBox:AddSlider("AimbotDelayPositionAmount", { Text = "Delay Strength", Default = 35, Min = 1, Max = 100, Rounding = 0, Suffix = "%", Callback = function(v) Config.AimbotDelayPositionAmount = tonumber(v) or 35 end })
 		if aDelTgl then aDelBox:SetupDependencies({ { aDelTgl, true } }) end
 
-		aBox:AddSlider("AimbotSmoothing", { Text = "Smoothing", Default = 35, Min = 1, Max = 100, Rounding = 0, Suffix = "%", Callback = function(v) Config.AimbotSmoothing = v end })
-		aBox:AddSlider("AimbotReactionTime", { Text = "Reaction Time", Default = 0, Min = 0, Max = 1000, Rounding = 0, Suffix = "ms", Callback = function(v) Config.AimbotReactionTime = v end })
-		aBox:AddSlider("AimbotForgetTime", { Text = "Forget Time", Default = 6.5, Min = 0, Max = 10, Rounding = 1, Suffix = "s", Callback = function(v) Config.AimbotForgetTime = v end })
-		aBox:AddSlider("MaxDistance", { Text = "Max Target Distance", Default = 200, Min = 0, Max = 5000, Rounding = 0, Suffix = " studs", Callback = function(v) Config.AimbotMaxDistance = v end })
+		aBox:AddSlider("AimbotSmoothing", { Text = "Smoothing", Default = 35, Min = 1, Max = 100, Rounding = 0, Suffix = "%", Callback = function(v) Config.AimbotSmoothing = tonumber(v) or 35 end })
+		aBox:AddSlider("AimbotReactionTime", { Text = "Reaction Time", Default = 0, Min = 0, Max = 1000, Rounding = 0, Suffix = "ms", Callback = function(v) Config.AimbotReactionTime = tonumber(v) or 0 end })
+		aBox:AddSlider("AimbotForgetTime", { Text = "Forget Time", Default = 6.5, Min = 0, Max = 10, Rounding = 1, Suffix = "s", Callback = function(v) Config.AimbotForgetTime = tonumber(v) or 6.5 end })
+		aBox:AddSlider("MaxDistance", { Text = "Max Target Distance", Default = 200, Min = 0, Max = 5000, Rounding = 0, Suffix = " studs", Callback = function(v) Config.AimbotMaxDistance = tonumber(v) or 200 end })
 		aBox:AddDropdown("AimbotPart", { Text = "Target Bone Part", Default = "Head", Values = TargetBones, Callback = function(v) Config.AimbotPart = v end })
 		aBox:AddLabel("Targeting")
-		aBox:AddToggle("AimbotDisableOnFlash", { Text = "Disable On Flash", Default = false, Callback = function(v) Config.AimbotDisableOnFlash = v end })
+		aBox:AddToggle("AimbotDisableOnFlash", { Text = "Disable On Flash", Default = false, Callback = function(v) Config.AimbotDisableOnFlash = (v == true) end })
 
-		local aIgn = aBox:AddToggle("AimbotIgnoreProtected", { Text = "Ignore Protected", Default = false, Callback = function(v) Config.AimbotIgnoreProtected = v; refreshDependencyBoxes() end })
+		local aIgn = aBox:AddToggle("AimbotIgnoreProtected", { Text = "Ignore Protected", Default = false, Callback = function(v) Config.AimbotIgnoreProtected = (v == true); refreshDependencyBoxes() end })
 		local aProtBox = aBox:AddDependencyBox()
 		aProtBox:AddDropdown("AimbotProtectedTypes", { Text = "Protected Types", Values = ProtectedOptions, Default = {}, Multi = true, Callback = function(v) Config.AimbotProtectedTypes = v or {} end })
 		if aIgn then aProtBox:SetupDependencies({ { aIgn, true } }) end
@@ -2307,8 +2315,8 @@ do
 		local aShow = aBox:AddToggle("ShowAimbotFOV", {
 			Text = "show fov", Default = false,
 			Callback = function(val)
-				Config.AimbotShowFOV = val
-				aFOV.container.Visible = val
+				Config.AimbotShowFOV = (val == true)
+				aFOV.container.Visible = (val == true)
 				if not val then
 					aFOV.cfg.OutlineColor1 = Color3.fromRGB(255, 255, 255)
 					aFOV.cfg.OutlineColor2 = Color3.fromRGB(255, 255, 255)
@@ -2321,7 +2329,7 @@ do
 
 		local aFBox = aBox:AddDependencyBox()
 		aFBox:AddDropdown("AimbotFOVType", { Text = "FOV Type", Default = "static", Values = { "static", "follow muzzle" }, Callback = function(v) Config.AimbotFOVType = v end })
-		aFBox:AddSlider("AimbotFOV", { Text = "fov radius", Default = 150, Min = 10, Max = 1000, Rounding = 0, Compact = true, Callback = function(val) Config.AimbotFOVSize = val end })
+		aFBox:AddSlider("AimbotFOV", { Text = "fov radius", Default = 150, Min = 10, Max = 1000, Rounding = 0, Compact = true, Callback = function(val) Config.AimbotFOVSize = tonumber(val) or 150 end })
 
 		local aThickTgl = aFBox:AddToggle("EnableAimbotFOVThickness", {
 			Text = "enable outline thickness", Default = false,
@@ -2445,7 +2453,13 @@ end
 
 local sm = rawget(_G, "SaveManager") or SaveManager
 if type(sm) == "table" and type(sm.LoadAutoloadConfig) == "function" then
+	isLoadingConfig = true
 	pcall(function() sm:LoadAutoloadConfig() end)
+	task.defer(function()
+		isLoadingConfig = false
+		State.ManipDirty = true
+		refreshDependencyBoxes()
+	end)
 end
 
 local Players = game:GetService("Players")
@@ -3077,6 +3091,9 @@ local heartbeatConn = RunService.Heartbeat:Connect(function()
 	end
 end)
 
+--!native
+--!optimize 2
+
 local instanceSafeRequire = instanceSafeRequire or require
 local cloneref = cloneref or function(o) return o end
 
@@ -3133,9 +3150,7 @@ local core = (function()
 	local _uiCache = { t = 0, v = false }
 	local function isUIOpen()
 		local now = os.clock()
-		if now - _uiCache.t < 0.05 then
-			return _uiCache.v
-		end
+		if now - _uiCache.t < 0.05 then return _uiCache.v end
 		_uiCache.t = now
 		local open = false
 		local lib = rawget(_G, "Library") or Library
@@ -3162,9 +3177,7 @@ local core = (function()
 	local _modeCache = { t = 0, mode = "" }
 	local function getGameMode()
 		local now = os.clock()
-		if now - _modeCache.t < 0.25 then
-			return _modeCache.mode
-		end
+		if now - _modeCache.t < 0.25 then return _modeCache.mode end
 		_modeCache.t = now
 		local mode = ""
 		pcall(function()
@@ -3181,9 +3194,7 @@ local core = (function()
 
 	local function isZombieTower()
 		local gm = getGameMode()
-		if gm:find("zombie", 1, true) or gm:find("tower", 1, true) then
-			return true
-		end
+		if gm:find("zombie", 1, true) or gm:find("tower", 1, true) then return true end
 		if workspace:FindFirstChild("Zombies")
 			or workspace:FindFirstChild("Bots")
 			or workspace:FindFirstChild("Enemies")
@@ -3208,24 +3219,15 @@ local core = (function()
 	local visitedDrops = setmetatable({}, { __mode = "k" })
 	pcall(function()
 		workspace.DescendantAdded:Connect(function(object)
-			if typeof(object) ~= "Instance" or not object:IsA("BasePart") or object.Name ~= "_drop" then
-				return
-			end
-			if visitedDrops[object] then
-				return
-			end
+			if typeof(object) ~= "Instance" or not object:IsA("BasePart") or object.Name ~= "_drop" then return end
+			if visitedDrops[object] or not isAllowedDropGameMode() then return end
 			visitedDrops[object] = true
-			if not isAllowedDropGameMode() then
-				return
-			end
 			task.defer(function()
 				if not object or not object.Parent or not object:IsDescendantOf(workspace) then return end
 				local char = player and player.Character
 				local root = char and char:FindFirstChild("HumanoidRootPart")
 				if root and root.Parent and root:IsA("BasePart") then
-					pcall(function()
-						root.CFrame = object.CFrame + Vector3.new(0, 3, 0)
-					end)
+					pcall(function() root.CFrame = object.CFrame + Vector3.new(0, 3, 0) end)
 				end
 			end)
 		end)
@@ -3235,22 +3237,15 @@ local core = (function()
 		if not targetPlr then return false end
 		local live = workspace:FindFirstChild("Live")
 		if live then
-			if live:FindFirstChild(targetPlr.Name) or live:FindFirstChild(tostring(targetPlr.UserId)) then
-				return true
-			end
+			if live:FindFirstChild(targetPlr.Name) or live:FindFirstChild(tostring(targetPlr.UserId)) then return true end
 			local char = targetPlr.Character
-			if char and (char.Parent == live or char:IsDescendantOf(live)) then
-				return true
-			end
+			if char and (char.Parent == live or char:IsDescendantOf(live)) then return true end
 		end
-
 		local fc = modules.fighter
 		if fc and type(fc.GetFighter) == "function" then
 			local ok, fighter = pcall(fc.GetFighter, fc, targetPlr)
 			if ok and type(fighter) == "table" and fighter.Entity and typeof(fighter.Entity) == "Instance" and fighter.Entity.Parent then
-				if live and (fighter.Entity.Parent == live or fighter.Entity:IsDescendantOf(live)) then
-					return true
-				end
+				if live and (fighter.Entity.Parent == live or fighter.Entity:IsDescendantOf(live)) then return true end
 			end
 		end
 		return false
@@ -3260,17 +3255,13 @@ local core = (function()
 		if not targetPlr then return nil end
 		for _, key in ipairs(MATCH_ID_ATTRS) do
 			local ok, v = pcall(targetPlr.GetAttribute, targetPlr, key)
-			if ok and v ~= nil and v ~= "" and v ~= 0 and v ~= false then
-				return tostring(v)
-			end
+			if ok and v ~= nil and v ~= "" and v ~= 0 and v ~= false then return tostring(v) end
 		end
 		local char = targetPlr.Character
 		if char then
 			for _, key in ipairs(MATCH_ID_ATTRS) do
 				local ok, v = pcall(char.GetAttribute, char, key)
-				if ok and v ~= nil and v ~= "" and v ~= 0 and v ~= false then
-					return tostring(v)
-				end
+				if ok and v ~= nil and v ~= "" and v ~= 0 and v ~= false then return tostring(v) end
 			end
 		end
 		return nil
@@ -3292,27 +3283,20 @@ local core = (function()
 		local hum = char:FindFirstChildOfClass("Humanoid")
 		local myRoot = char:FindFirstChild("HumanoidRootPart")
 		if not hum or hum.Health <= 0 or not myRoot then return false end
-
 		for _, key in ipairs(DUEL_STATE_ATTRS) do
 			local ok1, v1 = pcall(lp.GetAttribute, lp, key)
 			local ok2, v2 = pcall(char.GetAttribute, char, key)
-			if (ok1 and v1 == true) or (ok2 and v2 == true) then
-				return true
-			end
+			if (ok1 and v1 == true) or (ok2 and v2 == true) then return true end
 		end
 		if inLive(lp) then return true end
-
 		local fc = modules.fighter
 		if type(fc) == "table" and type(fc.LocalFighter) == "table" and fc.LocalFighter.Entity and typeof(fc.LocalFighter.Entity) == "Instance" and fc.LocalFighter.Entity.Parent then
 			return true
 		end
-
 		local myMatchId = plrMid(lp)
 		if myMatchId and players then
 			for _, plr in ipairs(players:GetPlayers()) do
-				if plr ~= lp and plrMid(plr) == myMatchId then
-					return true
-				end
+				if plr ~= lp and plrMid(plr) == myMatchId then return true end
 			end
 		end
 		return false
@@ -3321,9 +3305,7 @@ local core = (function()
 	local _instanceLobbyCache = { t = 0, v = true }
 	local function lobbyCache()
 		local now = os.clock()
-		if now - _instanceLobbyCache.t < 0.15 then
-			return _instanceLobbyCache.v
-		end
+		if now - _instanceLobbyCache.t < 0.15 then return _instanceLobbyCache.v end
 		_instanceLobbyCache.t = now
 		local ok, res = pcall(liveMatch)
 		_instanceLobbyCache.v = ok and (not res) or true
@@ -3337,88 +3319,55 @@ local core = (function()
 	end)
 
 	local function createScope(parent)
-		local scope = {
-			closed = false,
-			_cleanups = {},
-			_children = {},
-		}
-
+		local scope = { closed = false, _cleanups = {}, _children = {} }
 		function scope:add(fn)
-			if type(fn) == "function" then
-				table.insert(self._cleanups, fn)
-			end
+			if type(fn) == "function" then table.insert(self._cleanups, fn) end
 			return fn
 		end
-
 		function scope:connect(signal, fn)
-			if not signal or type(signal.Connect) ~= "function" or type(fn) ~= "function" then
-				return nil
-			end
+			if not signal or type(signal.Connect) ~= "function" or type(fn) ~= "function" then return nil end
 			local ok, conn = pcall(signal.Connect, signal, fn)
 			if ok and conn then
-				self:add(function()
-					pcall(function()
-						conn:Disconnect()
-					end)
-				end)
+				self:add(function() pcall(function() conn:Disconnect() end) end)
 				return conn
 			end
 			return nil
 		end
-
 		function scope:spawn(fn, ...)
 			if type(fn) ~= "function" then return end
 			local args = table.pack(...)
 			task.spawn(function()
-				if not self.closed then
-					pcall(fn, table.unpack(args, 1, args.n))
-				end
+				if not self.closed then pcall(fn, table.unpack(args, 1, args.n)) end
 			end)
 		end
-
 		function scope:delay(sec, fn)
 			if type(fn) ~= "function" then return nil end
 			return task.delay(math.max(0, tonumber(sec) or 0), function()
-				if not self.closed then
-					pcall(fn)
-				end
+				if not self.closed then pcall(fn) end
 			end)
 		end
-
 		function scope:child()
 			local child = createScope(self)
 			table.insert(self._children, child)
 			return child
 		end
-
-		function scope:detached()
-			return createScope(nil)
-		end
-
-		function scope:report(err)
-			warn("[Ragebot Scope]", tostring(err))
-		end
-
+		function scope:detached() return createScope(nil) end
+		function scope:report(err) warn("[Ragebot Scope]", tostring(err)) end
 		function scope:close()
 			if self.closed then return end
 			self.closed = true
 			for idx = #self._children, 1, -1 do
 				local child = self._children[idx]
-				if child and type(child.close) == "function" then
-					pcall(child.close, child)
-				end
+				if child and type(child.close) == "function" then pcall(child.close, child) end
 			end
 			table.clear(self._children)
-			for i = #self._cleanups, 1, -1 do
-				pcall(self._cleanups[i])
-			end
+			for i = #self._cleanups, 1, -1 do pcall(self._cleanups[i]) end
 			table.clear(self._cleanups)
 			if parent and type(parent._children) == "table" then
 				local idx = table.find(parent._children, self)
 				if idx then table.remove(parent._children, idx) end
 			end
 		end
-
 		return scope
 	end
 
@@ -3436,35 +3385,19 @@ local core = (function()
 		isZombieTower = isZombieTower,
 		createScope = createScope,
 	}
-end)();
+end)()
 
 local infra = (function(c)
-	local replicatedstorage = c.replicatedstorage
-	local runsvc = c.runsvc
-	local httpservice = c.httpservice
-	local player = c.player
-	local modules = c.modules
-	local createScope = c.createScope
+	local replicatedstorage, runsvc, httpservice, player, modules, createScope =
+		c.replicatedstorage, c.runsvc, c.httpservice, c.player, c.modules, c.createScope
 
 	local Service = {}
-	function Service.new(name, make)
-		return table.freeze({ name = name, make = make })
-	end
-	function Service.value(name)
-		return table.freeze({ name = name, _value = nil })
-	end
-	function Service.get(services, key)
-		return type(services) == "table" and services[key] or nil
-	end
-	function Service.set(services, key, val)
-		if type(services) == "table" then
-			services[key] = val
-		end
-	end
+	function Service.new(name, make) return table.freeze({ name = name, make = make }) end
+	function Service.value(name) return table.freeze({ name = name, _value = nil }) end
+	function Service.get(services, key) return type(services) == "table" and services[key] or nil end
+	function Service.set(services, key, val) if type(services) == "table" then services[key] = val end end
 	function Service.use(run, services, service, ...)
-		if type(services) ~= "table" or type(service) ~= "table" then
-			return nil
-		end
+		if type(services) ~= "table" or type(service) ~= "table" then return nil end
 		local entry = services[service]
 		if not entry then
 			local s = (run and type(run.detached) == "function") and run:detached(service.name) or createScope(nil)
@@ -3489,14 +3422,10 @@ local infra = (function(c)
 		return (ok and type(res) == "table") and res or {}
 	end
 	function GameModules.client(path)
-		if type(path) == "table" and path[1] == "ItemTypes" and path[2] == "Gun" and type(modules.gun) == "table" then
-			return modules.gun
-		end
+		if type(path) == "table" and path[1] == "ItemTypes" and path[2] == "Gun" and type(modules.gun) == "table" then return modules.gun end
 		local ok, res = pcall(function()
 			local cur = player and player:FindFirstChild("PlayerScripts")
-			for _, step in ipairs(path or {}) do
-				cur = cur and cur:FindFirstChild(step)
-			end
+			for _, step in ipairs(path or {}) do cur = cur and cur:FindFirstChild(step) end
 			return cur and instanceSafeRequire(cur) or {}
 		end)
 		return (ok and type(res) == "table") and res or {}
@@ -3515,9 +3444,7 @@ local infra = (function(c)
 	function GameModules.remote(path)
 		local ok, res = pcall(function()
 			local cur = replicatedstorage:FindFirstChild("Remotes")
-			for _, step in ipairs(path or {}) do
-				cur = cur and cur:FindFirstChild(step)
-			end
+			for _, step in ipairs(path or {}) do cur = cur and cur:FindFirstChild(step) end
 			return cur
 		end)
 		return ok and res or nil
@@ -3525,17 +3452,13 @@ local infra = (function(c)
 
 	local Identity = { HUB = 8 }
 	function Identity.restore()
-		if type(setthreadidentity) == "function" then
-			pcall(setthreadidentity, Identity.HUB)
-		end
+		if type(setthreadidentity) == "function" then pcall(setthreadidentity, Identity.HUB) end
 	end
 
 	local Hooks = {}
 	function Hooks.disguise(hook, original)
 		if type(hook) ~= "function" or type(original) ~= "function" then return end
-		if type(setfenv) == "function" and type(getfenv) == "function" then
-			pcall(setfenv, hook, getfenv(original))
-		end
+		if type(setfenv) == "function" and type(getfenv) == "function" then pcall(setfenv, hook, getfenv(original)) end
 		if type(debug) == "table" and type(debug.setinfo) == "function" and type(debug.getinfo) == "function" then
 			pcall(debug.setinfo, hook, debug.getinfo(original))
 		end
@@ -3553,14 +3476,13 @@ local infra = (function(c)
 		}
 	end
 	function Hooks.swapUpvalue(run, access, closure, current, replacement)
-		if type(closure) ~= "function" then return end
-		if type(access.getupvalues) ~= "function" or type(access.setupvalue) ~= "function" then return end
+		if type(closure) ~= "function" or type(access.getupvalues) ~= "function" or type(access.setupvalue) ~= "function" then return end
 		local ok, upvalues = pcall(access.getupvalues, closure)
 		if not ok or type(upvalues) ~= "table" then return end
 		for idx, val in pairs(upvalues) do
 			if val == current then
 				pcall(access.setupvalue, closure, idx, replacement)
-				if run and type(run.add) == "function" then
+				if run and run.add then
 					run:add(function()
 						local okGet, curUps = pcall(access.getupvalues, closure)
 						if okGet and type(curUps) == "table" and curUps[idx] == replacement then
@@ -3580,11 +3502,8 @@ local infra = (function(c)
 
 	local Fighter = {
 		alive = function(fighter, plr)
-			if type(fighter) ~= "table" or type(fighter.Items) ~= "table" or #fighter.Items == 0 then
-				return false
-			end
-			local char = plr and plr.Character
-			local hum = char and char:FindFirstChildOfClass("Humanoid")
+			if type(fighter) ~= "table" or type(fighter.Items) ~= "table" or #fighter.Items == 0 then return false end
+			local hum = plr and plr.Character and plr.Character:FindFirstChildOfClass("Humanoid")
 			return hum ~= nil and hum.Health > 0
 		end,
 		invincible = function(fighter)
@@ -3605,114 +3524,68 @@ local infra = (function(c)
 	local RenderStep = {}
 	function RenderStep.beforeCamera(run, callback)
 		if not run or run.closed or type(callback) ~= "function" then return end
-		local guidOk, guid = pcall(function()
-			return httpservice and httpservice:GenerateGUID(false)
-		end)
+		local guidOk, guid = pcall(function() return httpservice and httpservice:GenerateGUID(false) end)
 		local name = "Ragebot." .. tostring((guidOk and guid) or os.clock())
-		local okBind = pcall(function()
+		if pcall(function()
 			runsvc:BindToRenderStep(name, Enum.RenderPriority.Camera.Value - 1, function()
-				if not run.closed then
-					pcall(callback)
-				end
+				if not run.closed then pcall(callback) end
 			end)
-		end)
-		if okBind and run.add then
-			run:add(function()
-				pcall(function()
-					runsvc:UnbindFromRenderStep(name)
-				end)
-			end)
+		end) and run.add then
+			run:add(function() pcall(function() runsvc:UnbindFromRenderStep(name) end) end)
 		end
 	end
 
 	return {
-		players = c.players,
-		runsvc = runsvc,
-		replicatedstorage = replicatedstorage,
-		workspace = c.workspace,
-		player = player,
-		Service = Service,
-		GameModules = GameModules,
-		Identity = Identity,
-		Hooks = Hooks,
-		RageReport = RageReport,
-		Fighter = Fighter,
-		RenderStep = RenderStep,
+		players = c.players, runsvc = runsvc, replicatedstorage = replicatedstorage, workspace = c.workspace,
+		player = player, Service = Service, GameModules = GameModules, Identity = Identity,
+		Hooks = Hooks, RageReport = RageReport, Fighter = Fighter, RenderStep = RenderStep,
 	}
-end)(core);
+end)(core)
 
 local motionAndPackets = (function(ctx)
-	local Service = ctx.Service
-	local GameModules = ctx.GameModules
-	local Hooks = ctx.Hooks
-	local RageReport = ctx.RageReport
-	local Fighter = ctx.Fighter
-	local RenderStep = ctx.RenderStep
-	local runsvc = ctx.runsvc
-	local replicatedstorage = ctx.replicatedstorage
+	local Service, GameModules, Hooks, RageReport, Fighter, RenderStep, runsvc, replicatedstorage =
+		ctx.Service, ctx.GameModules, ctx.Hooks, ctx.RageReport, ctx.Fighter, ctx.RenderStep, ctx.runsvc, ctx.replicatedstorage
 
 	local DESYNC = Service.new("desync", function(scope)
 		local fighters = GameModules.controller("FighterController")
-		local index = nil
+		local index = function(inst, prop) return inst[prop] end
 		pcall(function()
 			if type(getrawmetatable) == "function" then
 				local mt = getrawmetatable(game)
-				if type(mt) == "table" and type(mt.__index) == "function" then
-					index = mt.__index
-				end
+				if type(mt) == "table" and type(mt.__index) == "function" then index = mt.__index end
 			end
 		end)
-		if not index then
-			index = function(inst, prop) return inst[prop] end
-		end
 
-		local members = {}
-		local character, root, real = nil, nil, nil
+		local members, character, root, real = {}, nil, nil, nil
 		local lp = GameModules.player()
-
 		local function track(model)
 			character, root, real = model, nil, nil
 			if typeof(model) ~= "Instance" then return end
 			local part = model:WaitForChild("HumanoidRootPart", 10)
-			if character == model and part and part:IsA("BasePart") then
-				root = part
-			end
+			if character == model and part and part:IsA("BasePart") then root = part end
 		end
-
 		if lp then
 			scope:connect(lp.CharacterAdded, track)
 			scope:connect(lp.CharacterRemoving, function(model)
-				if model == character then
-					character, root, real = nil, nil, nil
-				end
+				if model == character then character, root, real = nil, nil, nil end
 			end)
-			if lp.Character then
-				scope:spawn(track, lp.Character)
-			end
+			if lp.Character then scope:spawn(track, lp.Character) end
 		end
-
 		RenderStep.beforeCamera(scope, function()
-			if root and real and root.Parent then
-				root.CFrame = real
-			end
+			if root and real and root.Parent then root.CFrame = real end
 		end)
-
 		scope:connect(runsvc.Heartbeat, function(dt)
 			if not root or not root.Parent or not Fighter.alive(fighters and fighters.LocalFighter, lp) then
 				real = nil
 				for i = 1, #members do
 					local m = members[i]
-					if type(m) == "table" and type(m.idle) == "function" then
-						pcall(m.idle)
-					end
+					if type(m) == "table" and type(m.idle) == "function" then pcall(m.idle) end
 				end
 				return
 			end
-
 			local okCf, cframe = pcall(index, root, "CFrame")
 			if not okCf or typeof(cframe) ~= "CFrame" then return end
 			real = cframe
-
 			for i = 1, #members do
 				local m = members[i]
 				if type(m) == "table" and type(m.propose) == "function" then
@@ -3732,17 +3605,12 @@ local motionAndPackets = (function(ctx)
 					end
 				end
 			end
-
 			real = nil
 		end)
-
 		scope:add(function()
-			if root and real and root.Parent then
-				pcall(function() root.CFrame = real end)
-			end
+			if root and real and root.Parent then pcall(function() root.CFrame = real end) end
 			root, real = nil, nil
 		end)
-
 		return { members = members }
 	end)
 
@@ -3766,22 +3634,18 @@ local motionAndPackets = (function(ctx)
 		local HOLD = 1
 		local function resolve()
 			local fc = GameModules.controller("FighterController")
-			local loop = type(fc) == "table" and fc._CameraReplicationLoop or nil
 			local update = GameModules.remote({ "Replication", "Fighter", "UpdateCameraRotation" })
 			return {
-				loop = loop,
+				loop = type(fc) == "table" and fc._CameraReplicationLoop or nil,
 				access = Hooks.executor(),
 				replicatedStorage = replicatedstorage,
 				delay = task.delay,
 				cancel = task.cancel,
 				fire = function(encoded)
-					if update and type(update.FireServer) == "function" then
-						update:FireServer(encoded, nil)
-					end
+					if update and type(update.FireServer) == "function" then update:FireServer(encoded, nil) end
 				end,
 			}
 		end
-
 		function CameraHold.release(hold)
 			if type(hold) ~= "table" then return end
 			hold.holding = false
@@ -3790,7 +3654,6 @@ local motionAndPackets = (function(ctx)
 				hold.release = nil
 			end
 		end
-
 		local CAMERA_HOLD = Service.new("camera hold", function(scope, _, deps)
 			deps = deps or resolve()
 			local cclosure = (deps.access and deps.access.cclosure) or function(f) return f end
@@ -3805,9 +3668,7 @@ local motionAndPackets = (function(ctx)
 					__metatable = "The metatable is locked",
 				})
 				local standIn = setmetatable({}, {
-					__index = cclosure(function(_, k)
-						return hold.holding and swallow or deps.replicatedStorage[k]
-					end),
+					__index = cclosure(function(_, k) return hold.holding and swallow or deps.replicatedStorage[k] end),
 					__tostring = cclosure(function() return "ReplicatedStorage" end),
 					__metatable = "The metatable is locked",
 				})
@@ -3816,23 +3677,15 @@ local motionAndPackets = (function(ctx)
 			scope:add(function() CameraHold.release(hold) end)
 			return hold
 		end)
-
-		function CameraHold.use(run, services, deps)
-			return Service.use(run, services, CAMERA_HOLD, deps)
-		end
+		function CameraHold.use(run, services, deps) return Service.use(run, services, CAMERA_HOLD, deps) end
 		function CameraHold.send(hold, encoded)
 			if type(hold) ~= "table" or type(hold.deps) ~= "table" then return end
 			local deps = hold.deps
 			if type(deps.fire) == "function" then deps.fire(encoded) end
 			hold.holding = true
-			if hold.release and type(deps.cancel) == "function" then
-				pcall(deps.cancel, hold.release)
-			end
+			if hold.release and type(deps.cancel) == "function" then pcall(deps.cancel, hold.release) end
 			if type(deps.delay) == "function" then
-				local ok, t = pcall(deps.delay, HOLD, function()
-					hold.holding = false
-					hold.release = nil
-				end)
+				local ok, t = pcall(deps.delay, HOLD, function() hold.holding = false; hold.release = nil end)
 				if ok then hold.release = t end
 			end
 		end
@@ -3843,11 +3696,9 @@ local motionAndPackets = (function(ctx)
 		local TAU = 2 * math.pi
 		local function turn(angle)
 			local n = tonumber(angle) or 0
-			return utf8.char(math.clamp(math.floor(n % TAU / math.pi / 2 * 256 + 0.5), 0, 255))
+			return utf8.char(math.clamp(math.floor(n % TAU / TAU * 256 + 0.5), 0, 255))
 		end
-		function Pose.encode(pitch, yaw)
-			return turn(pitch) .. turn(yaw)
-		end
+		function Pose.encode(pitch, yaw) return turn(pitch) .. turn(yaw) end
 	end
 
 	local Encoder = {}
@@ -3861,9 +3712,7 @@ local motionAndPackets = (function(ctx)
 				local access = Hooks.executor()
 				local standIn = setmetatable({}, { __index = utility })
 				standIn.EncodeCameraRotation = function(_, rotation, ...)
-					if RageReport.get(services) ~= nil then
-						return "\0\0"
-					end
+					if RageReport.get(services) ~= nil then return "\0\0" end
 					return encode(utility, rotation, ...)
 				end
 				access.disguise(standIn.EncodeCameraRotation, encode)
@@ -3871,9 +3720,7 @@ local motionAndPackets = (function(ctx)
 			end
 			return {}
 		end)
-		function Encoder.use(run, services)
-			Service.use(run, services, ENCODER)
-		end
+		function Encoder.use(run, services) Service.use(run, services, ENCODER) end
 	end
 
 	local Shot = {}
@@ -3886,9 +3733,7 @@ local motionAndPackets = (function(ctx)
 			local pos = cf.Position
 			local vals = { pos.X, pos.Y, pos.Z, x, y, z }
 			local packed = {}
-			for i = 1, 6 do
-				packed[PACKED[i]] = vals[i]
-			end
+			for i = 1, 6 do packed[PACKED[i]] = vals[i] end
 			return packed
 		end
 		function Shot.scatter()
@@ -3907,9 +3752,7 @@ local motionAndPackets = (function(ctx)
 			}
 		end
 		function Swing.animation(item, heavy)
-			if type(item) ~= "table" or not item.ViewModel or type(item.ViewModel.GetAnimationKeys) ~= "function" then
-				return nil
-			end
+			if type(item) ~= "table" or not item.ViewModel or type(item.ViewModel.GetAnimationKeys) ~= "function" then return nil end
 			local kind = heavy and "HeavyAttack" or "Attack"
 			local ok, keys = pcall(item.ViewModel.GetAnimationKeys, item.ViewModel, kind)
 			local count = (ok and type(keys) == "table") and #keys or 0
@@ -3922,9 +3765,7 @@ local motionAndPackets = (function(ctx)
 			return kind .. tostring(item._attack_num)
 		end
 		function Swing.send(use, enums, item, aim, part, heavy)
-			if type(use) ~= "function" or type(enums) ~= "table" or type(enums.ToEnum) ~= "function" or type(item) ~= "table" then
-				return false
-			end
+			if type(use) ~= "function" or type(enums) ~= "table" or type(enums.ToEnum) ~= "function" or type(item) ~= "table" then return false end
 			local anim = Swing.animation(item, heavy)
 			if not anim then return false end
 			local okId, objId = pcall(function()
@@ -3934,10 +3775,7 @@ local motionAndPackets = (function(ctx)
 			local okAct, actEnum = pcall(enums.ToEnum, enums, heavy and "StartAiming" or "StartShooting")
 			local okAnim, animEnum = pcall(enums.ToEnum, enums, anim)
 			if not okAct or not okAnim or not actEnum or not animEnum then return false end
-			use(objId, actEnum, {
-				["\1"] = Swing.data(aim, part),
-				["\2"] = animEnum,
-			}, nil)
+			use(objId, actEnum, { ["\1"] = Swing.data(aim, part), ["\2"] = animEnum }, nil)
 			return true
 		end
 	end
@@ -3946,12 +3784,10 @@ local motionAndPackets = (function(ctx)
 	do
 		local TRACK_REACH = 16
 		local PROBE_OFFSETS = {
-			Vector3.new(3, 1, 0),
-			Vector3.new(-3, 1, 0),
-			Vector3.new(0, 1, 3),
-			Vector3.new(0, 1, -3),
-			Vector3.new(3, 3, 3),
-			Vector3.new(-3, 3, -3),
+			Vector3.new(3, 1, 0), Vector3.new(-3, 1, 0),
+			Vector3.new(0, 1, 3), Vector3.new(0, 1, -3),
+			Vector3.new(3, 4.5, 3), Vector3.new(-3, 4.5, -3),
+			Vector3.new(0, 6.5, 0),
 		}
 		function Origins.gun(target, preferred, eye, held, clear)
 			if typeof(target) ~= "Vector3" or typeof(preferred) ~= "Vector3" then return nil end
@@ -3960,14 +3796,10 @@ local motionAndPackets = (function(ctx)
 			if typeof(held) == "CFrame" and (held.Position - target).Magnitude <= TRACK_REACH and clear(held.Position + eye, target) then
 				return held
 			end
-			if clear(preferred + eye, target) then
-				return CFrame.new(preferred)
-			end
+			if clear(preferred + eye, target) then return CFrame.new(preferred) end
 			for i = 1, #PROBE_OFFSETS do
 				local pos = target + PROBE_OFFSETS[i]
-				if clear(pos + eye, target) then
-					return CFrame.new(pos)
-				end
+				if clear(pos + eye, target) then return CFrame.new(pos) end
 			end
 			return nil
 		end
@@ -3979,9 +3811,7 @@ local motionAndPackets = (function(ctx)
 		function Void.resolver(_, _, real)
 			return function()
 				local pos = type(real) == "function" and real() or nil
-				if typeof(pos) == "Vector3" and pos.Magnitude < HEIGHT then
-					return CFrame.new(pos.X, HEIGHT, pos.Z)
-				end
+				if typeof(pos) == "Vector3" and pos.Magnitude < HEIGHT then return CFrame.new(pos.X, HEIGHT, pos.Z) end
 				return CFrame.new(0, HEIGHT, 0)
 			end
 		end
@@ -3992,58 +3822,78 @@ local motionAndPackets = (function(ctx)
 		local VOID = 1000000
 
 		function Targets.priority(settings, notify, scope)
-			return { players = {}, notify = notify, settings = settings, scope = scope, current = nil }
-		end
-
-		function Targets.prioritize(priority, playerObj, me)
-			if type(priority) ~= "table" or not playerObj or playerObj == me or table.find(priority.players, playerObj) then
-				return
-			end
-			table.insert(priority.players, playerObj)
-			local okConn, leaving = pcall(function()
-				return playerObj.AncestryChanged:Once(function()
-					local at = table.find(priority.players, playerObj)
-					if at then table.remove(priority.players, at) end
+			local state = {
+				players = {},
+				attackers = setmetatable({}, { __mode = "k" }),
+				notify = notify,
+				settings = settings,
+				scope = scope,
+				current = nil,
+			}
+			local plrs = game:GetService("Players")
+			if plrs and scope and scope.connect then
+				scope:connect(plrs.PlayerRemoving, function(plr)
+					state.attackers[plr] = nil
+					local idx = table.find(state.players, plr)
+					if idx then table.remove(state.players, idx) end
+					if state.current == plr then state.current = nil end
 				end)
-			end)
-			if okConn and priority.scope and leaving and priority.scope.add then
-				priority.scope:add(function() pcall(function() leaving:Disconnect() end) end)
 			end
+			return state
+		end
+
+		function Targets.prioritize(priority, playerObj, me, reason)
+			if type(priority) ~= "table" or not playerObj or playerObj == me then return end
+			if reason == "attacker" then
+				priority.attackers[playerObj] = os.clock() + 6
+			end
+			if table.find(priority.players, playerObj) then return end
+			table.insert(priority.players, playerObj)
 			local opts = type(priority.settings) == "function" and priority.settings() or {}
-			if opts and opts.notify and type(priority.notify) == "function" then
-				pcall(priority.notify, string.format("Added %s to ragebot priority", tostring(playerObj.Name)))
+			if opts.notify and type(priority.notify) == "function" then
+				pcall(priority.notify, string.format("Prioritized %s (%s)", tostring(playerObj.Name), tostring(reason or "list")))
 			end
 		end
 
-		local function candidate(playerObj, dueler, me)
-			if not playerObj or playerObj == me or type(dueler) ~= "table" or dueler._is_ally then
-				return nil
-			end
+		local function candidate(playerObj, dueler, me, now, priority)
+			if not playerObj or playerObj == me or type(dueler) ~= "table" or dueler._is_ally then return nil end
 			local char = playerObj.Character
 			local hum = char and char:FindFirstChildOfClass("Humanoid")
 			if not char or not hum or hum.Health <= 0 then return nil end
 			local root = char:FindFirstChild("HumanoidRootPart")
-			local dist = (root and root:IsA("BasePart")) and root.Position.Magnitude or math.huge
-			if not (dist < VOID) then return nil end
 			local head = char:FindFirstChild("HitboxHead") or char:FindFirstChild("Head")
 			local fighter = dueler.ClientFighter
 			if not head or not head:IsA("BasePart") or type(fighter) ~= "table" or Fighter.invincible(fighter) or Fighter.deflecting(fighter) then
 				return nil
 			end
 			if not (head.Position.Magnitude < VOID) then return nil end
-			return { part = head, character = char, fighter = fighter, name = tostring(playerObj.Name), health = hum.Health }
+			local hasShield = (type(fighter.EquippedItem) == "table" and fighter.EquippedItem.Name == "Riot Shield")
+			local isAttacker = (priority and priority.attackers and (priority.attackers[playerObj] or 0) > now) or false
+			local dist = (root and root:IsA("BasePart")) and root.Position.Magnitude or VOID
+			return {
+				player = playerObj,
+				part = head,
+				character = char,
+				fighter = fighter,
+				name = tostring(playerObj.Name),
+				health = hum.Health,
+				hasShield = hasShield,
+				isAttacker = isAttacker,
+				dist = dist,
+			}
 		end
 
 		function Targets.pick(priority, duelers, me, reachable)
 			if type(priority) ~= "table" or type(duelers) ~= "table" then return nil end
 			local options = type(priority.settings) == "function" and priority.settings() or {}
+			local now = os.clock()
 			local checked, rejected, reachChecked = {}, {}, {}
 
 			local function available(playerObj, dueler)
-				if not playerObj or rejected[playerObj] then return nil end
+				if not playerObj or not dueler or rejected[playerObj] then return nil end
 				local target = checked[playerObj]
 				if not target then
-					target = candidate(playerObj, dueler, me)
+					target = candidate(playerObj, dueler, me, now, priority)
 					if not target then
 						rejected[playerObj] = true
 						return nil
@@ -4062,36 +3912,53 @@ local motionAndPackets = (function(ctx)
 				return nil
 			end
 
-			if options.autoPrioritize then
-				if type(options.join) == "table" and options.join["voided players"] then
-					for playerObj, dueler in pairs(duelers) do
-						local root = playerObj and playerObj.Character and playerObj.Character:FindFirstChild("HumanoidRootPart")
-						if playerObj and playerObj ~= me and type(dueler) == "table" and not dueler._is_ally and root and root:IsA("BasePart") and root.Position.Magnitude > VOID then
-							Targets.prioritize(priority, playerObj, me)
+			if options.enablePriorityPlayer and type(options.priorityPlayer) == "string" and options.priorityPlayer ~= "" and options.priorityPlayer ~= "None" then
+				for playerObj, dueler in pairs(duelers) do
+					if tostring(playerObj.Name) == options.priorityPlayer then
+						local manualTarget = available(playerObj, dueler)
+						if manualTarget then
+							priority.current = playerObj
+							return manualTarget
 						end
-					end
-				end
-				for i = 1, #priority.players do
-					local playerObj = priority.players[i]
-					local dueler = duelers[playerObj]
-					local target = dueler and available(playerObj, dueler)
-					if target then
-						priority.current = playerObj
-						return target
 					end
 				end
 			end
 
-			local cur = priority.current
-			local held = (cur and duelers[cur]) and available(cur, duelers[cur])
-			if held then return held end
-			priority.current = nil
+			if type(options.join) == "table" and options.join["voided players"] then
+				for playerObj, dueler in pairs(duelers) do
+					local root = playerObj and playerObj.Character and playerObj.Character:FindFirstChild("HumanoidRootPart")
+					if playerObj and playerObj ~= me and type(dueler) == "table" and not dueler._is_ally and root and root:IsA("BasePart") and root.Position.Magnitude > VOID then
+						Targets.prioritize(priority, playerObj, me, "void")
+					end
+				end
+			end
 
-			local best, selected = nil, nil
+			if options.autoPrioritize or (type(options.join) == "table" and (options.join["attackers"] or options.join["voided players"])) then
+				for i = #priority.players, 1, -1 do
+					local playerObj = priority.players[i]
+					local dueler = duelers[playerObj]
+					local target = dueler and available(playerObj, dueler)
+					if target then
+						if options.autoPrioritize or (options.join and options.join["voided players"]) or target.isAttacker then
+							priority.current = playerObj
+							return target
+						end
+					end
+				end
+			end
+
+			local best, bestScore, selected = nil, math.huge, nil
 			for playerObj, dueler in pairs(duelers) do
 				local target = available(playerObj, dueler)
-				if target and (not best or target.health < best.health or (target.health == best.health and target.name < best.name)) then
-					best, selected = target, playerObj
+				if target then
+					local score = target.health
+						+ (target.hasShield and 45 or 0)
+						- (target.isAttacker and 25 or 0)
+						- (priority.current == playerObj and 10 or 0)
+						+ (target.dist * 0.05)
+					if score < bestScore or (score == bestScore and target.name < best.name) then
+						best, bestScore, selected = target, score, playerObj
+					end
 				end
 			end
 			priority.current = selected
@@ -4106,7 +3973,6 @@ local motionAndPackets = (function(ctx)
 			local fighters = GameModules.controller("FighterController")
 			local listeners = {}
 			local hooked, hook = nil, nil
-
 			local function follow(fighter)
 				if hooked and type(hooked) == "table" and rawget(hooked, "ReplicateFromServer") == hook then
 					pcall(rawset, hooked, "ReplicateFromServer", nil)
@@ -4123,7 +3989,6 @@ local motionAndPackets = (function(ctx)
 				access.disguise(hook, orig)
 				pcall(rawset, fighter, "ReplicateFromServer", hook)
 			end
-
 			follow(type(fighters) == "table" and fighters.LocalFighter or nil)
 			scope:connect(runsvc.Heartbeat, function()
 				local cur = type(fighters) == "table" and fighters.LocalFighter or nil
@@ -4132,77 +3997,51 @@ local motionAndPackets = (function(ctx)
 			scope:add(function() follow(nil) end)
 			return { listeners = listeners }
 		end)
-
 		function FighterEvents.listen(run, services, listener)
 			local ev = Service.use(run, services, EVENTS)
 			if type(ev) == "table" and type(ev.listeners) == "table" and type(listener) == "function" then
 				ev.listeners[listener] = true
-				if run and run.add then
-					run:add(function() ev.listeners[listener] = nil end)
-				end
+				if run and run.add then run:add(function() ev.listeners[listener] = nil end) end
 			end
 		end
 	end
 
 	return {
-		Desync = Desync,
-		CameraHold = CameraHold,
-		Pose = Pose,
-		Encoder = Encoder,
-		Shot = Shot,
-		Swing = Swing,
-		Origins = Origins,
-		Void = Void,
-		Targets = Targets,
-		FighterEvents = FighterEvents,
+		Desync = Desync, CameraHold = CameraHold, Pose = Pose, Encoder = Encoder,
+		Shot = Shot, Swing = Swing, Origins = Origins, Void = Void, Targets = Targets, FighterEvents = FighterEvents,
 	}
-end)(infra);
+end)(infra)
 
 local Attacks = (function(ctx, mp)
 	local M = {}
-	local SETTLE = 0.02
-	local KNIFE_SETTLE = 0.005
+	local SETTLE, KNIFE_SETTLE = 0.02, 0.005
 	local EYE, CROUCHED_EYE = 1.75, 0.25
-	local CameraHold = mp.CameraHold
-	local Pose = mp.Pose
-	local Shot = mp.Shot
-	local Swing = mp.Swing
-	local Origins = mp.Origins
+	local CameraHold, Pose, Shot, Swing, Origins = mp.CameraHold, mp.Pose, mp.Shot, mp.Swing, mp.Origins
 
-	-- Gun-rage constants from the first script
 	local MELEE_NMS = {
 		["Battle Axe"] = true, ["Chainsaw"] = true, ["Daggers"] = true, ["Fists"] = true,
 		["Gunblade"] = true, ["Katana"] = true, ["Knife"] = true, ["Scythe"] = true, ["Trowel"] = true,
 	}
-	local INFINITE_AMMO_WEAPONS = {
-		["Energy Rifle"] = true,
-		["Energy Pistols"] = true,
-	}
+	local INFINITE_AMMO_WEAPONS = { ["Energy Rifle"] = true, ["Energy Pistols"] = true }
 
 	local function getViewModelWeapon()
-		local ws = ctx.workspace
-		local viewmodels = ws and ws:FindFirstChild("ViewModels")
-		local firstperson = viewmodels and viewmodels:FindFirstChild("FirstPerson")
+		local firstperson = ctx.workspace and ctx.workspace:FindFirstChild("ViewModels") and ctx.workspace.ViewModels:FindFirstChild("FirstPerson")
 		if not firstperson then return nil end
 		for _, child in ipairs(firstperson:GetChildren()) do
 			local parts = {}
-			for part in child.Name:gmatch("[^-]+") do
-				table.insert(parts, part:match("^%s*(.-)%s*$"))
-			end
+			for part in child.Name:gmatch("[^-]+") do table.insert(parts, part:match("^%s*(.-)%s*$")) end
 			if #parts >= 2 then return parts[2] end
 		end
 		return nil
 	end
 
 	local function isInfiniteGun(item)
-		local name = (type(item) == "table" and (item.Name or (type(item.Get) == "function" and pcall(item.Get, item, "Name") and item:Get("Name")))) or getViewModelWeapon()
+		local name = (type(item) == "table" and item.Name) or getViewModelWeapon()
 		return type(name) == "string" and INFINITE_AMMO_WEAPONS[name] == true
 	end
 
 	local function readItemAmmo(item)
-		if isInfiniteGun(item) then
-			return true, false
-		end
+		if isInfiniteGun(item) then return true, false end
 		if type(item) ~= "table" then return false, true end
 		local cur, maxAmmo = 0, 0
 		if type(item.Get) == "function" then
@@ -4225,8 +4064,7 @@ local Attacks = (function(ctx, mp)
 		local partName = (type(opts) == "table" and opts.hitpart) or "Head"
 		if not char then return target and target.part end
 		if partName == "Closest" then
-			local lp = ctx.player
-			local myRoot = lp and lp.Character and lp.Character:FindFirstChild("HumanoidRootPart")
+			local myRoot = ctx.player and ctx.player.Character and ctx.player.Character:FindFirstChild("HumanoidRootPart")
 			if not myRoot then return target.part end
 			local best, dist = target.part, math.huge
 			for _, p in ipairs(char:GetChildren()) do
@@ -4260,35 +4098,26 @@ local Attacks = (function(ctx, mp)
 		end
 		return {
 			height = (w and w:lower():find("sniper", 1, true)) and 8 or 2,
-			front = 0,
-			side = 0,
-			vertical = 0,
-			radius = 0,
+			front = 0, side = 0, vertical = 0, radius = 0,
 		}
 	end
 
 	local function predictGunAim(origin, hitPart, opts)
 		local basePos = hitPart.Position
-		if type(opts) ~= "table" or not opts.predictionEnabled then
-			return CFrame.lookAt(origin, basePos)
-		end
+		if type(opts) ~= "table" or not opts.predictionEnabled then return CFrame.lookAt(origin, basePos) end
 		local ping = 0
-		pcall(function()
-			ping = game:GetService("Stats").Network.ServerStatsItem["Data Ping"]:GetValue() / 1000
-		end)
+		pcall(function() ping = game:GetService("Stats").Network.ServerStatsItem["Data Ping"]:GetValue() / 1000 end)
 		local dist = (basePos - origin).Magnitude
-		local vel = (hitPart.Parent and hitPart.Parent:FindFirstChild("HumanoidRootPart") and hitPart.Parent.HumanoidRootPart.AssemblyLinearVelocity) or Vector3.zero
+		local root = hitPart.Parent and hitPart.Parent:FindFirstChild("HumanoidRootPart")
+		local vel = (root and root.AssemblyLinearVelocity) or Vector3.zero
 		local mult = tonumber(opts.predictionMultiplier) or 1.2
-		local predicted = basePos + (vel * (((dist / 3000) + ping) * mult))
-		return CFrame.lookAt(origin, predicted)
+		return CFrame.lookAt(origin, basePos + (vel * (((dist / 3000) + ping) * mult)))
 	end
 
 	local function shield(fighter)
 		if type(fighter) ~= "table" then return false, false end
 		local item = fighter.EquippedItem
-		if type(item) == "table" and item.Name == "Riot Shield" then
-			return true, true
-		end
+		if type(item) == "table" and item.Name == "Riot Shield" then return true, true end
 		return false, false
 	end
 
@@ -4301,8 +4130,7 @@ local Attacks = (function(ctx, mp)
 			local ok, r = pcall(target.fighter.GetRotationCFrame, target.fighter)
 			if ok and typeof(r) == "CFrame" then rotCf = r end
 		end
-		local facing = CFrame.new(target.part.Position) * rotCf
-		return (facing * CFrame.new(0, 0, reach)).Position
+		return (CFrame.new(target.part.Position) * rotCf * CFrame.new(0, 0, reach)).Position
 	end
 
 	local function around(target, reach)
@@ -4313,34 +4141,17 @@ local Attacks = (function(ctx, mp)
 
 	function M.new(deps)
 		return {
-			deps = deps or {},
-			server = nil,
-			meleeAt = os.clock(),
-			swingAt = os.clock(),
-			physicsAt = os.clock(),
-			shotAt = os.clock(),
-			spamAt = os.clock(),
-			hiding = false,
-			burstAt = nil,
-			burstAmmo = nil,
-			attackPose = nil,
-			attackTarget = nil,
-			attackItem = nil,
-			attackMode = nil,
-			attackPosition = nil,
-			poseFired = false,
-			equipItem = nil,
-			equipAt = 0,
-			reloadItem = nil,
-			reloadAt = 0,
-			orbitAngle = 0,
+			deps = deps or {}, server = nil,
+			meleeAt = os.clock(), swingAt = os.clock(), physicsAt = os.clock(), shotAt = os.clock(), spamAt = os.clock(),
+			hiding = false, burstAt = nil, burstAmmo = nil,
+			attackPose = nil, attackTarget = nil, attackItem = nil, attackMode = nil, attackPosition = nil, poseFired = false,
+			equipItem = nil, equipAt = 0, reloadItem = nil, reloadAt = 0, orbitAngle = 0,
 		}
 	end
 
 	local function detach(attacks)
 		attacks.attackPose, attacks.attackTarget, attacks.attackItem = nil, nil, nil
-		attacks.attackMode, attacks.attackPosition, attacks.burstAt = nil, nil, nil
-		attacks.burstAmmo = nil
+		attacks.attackMode, attacks.attackPosition, attacks.burstAt, attacks.burstAmmo = nil, nil, nil, nil
 		attacks.poseFired = false
 	end
 
@@ -4369,12 +4180,8 @@ local Attacks = (function(ctx, mp)
 
 	local function place(attacks, root, at)
 		attacks.server = at
-		if typeof(at) == "CFrame" and root and root.Parent then
-			root.CFrame = at
-		end
-		if type(attacks.deps.replicate) == "function" then
-			attacks.deps.replicate(root)
-		end
+		if typeof(at) == "CFrame" and root and root.Parent then root.CFrame = at end
+		if type(attacks.deps.replicate) == "function" then attacks.deps.replicate(root) end
 	end
 
 	local function settle(attacks, root)
@@ -4387,29 +4194,18 @@ local Attacks = (function(ctx, mp)
 	local function attach(attacks, root, item, target, mode, pose)
 		local held, pos = attacks.attackPose, attacks.attackPosition
 		local reuse = mode == "gun" and attacks.attackMode == mode and attacks.attackItem == item and held == pose
-		local changed = not held or (attacks.attackTarget ~= target.part and not reuse) or attacks.attackItem ~= item or attacks.attackMode ~= mode or not pos or (mode == "gun" and held ~= pose)
+		local changed = not held or (attacks.attackTarget ~= target.part and not reuse) or attacks.attackItem ~= item or attacks.attackMode ~= mode or not pos
 		local moved = mode ~= "gun" and typeof(pos) == "Vector3" and (target.part.Position - pos).Magnitude > 2
-
 		if changed or (moved and attacks.poseFired) then
-			held = pose
-			attacks.attackPose, attacks.attackTarget, attacks.attackItem = held, target.part, item
+			attacks.attackPose, attacks.attackTarget, attacks.attackItem = pose, target.part, item
 			attacks.attackMode, attacks.attackPosition = mode, target.part.Position
 			attacks.poseFired = false
-			if changed then
-				attacks.burstAt, attacks.burstAmmo = nil, nil
-			end
-			if mode == "knife" then
-				attacks.physicsAt = os.clock() + KNIFE_SETTLE
-			else
-				local delayFn = attacks.deps.replicationDelay
-				local repDelay = type(delayFn) == "function" and (tonumber(delayFn()) or SETTLE) or SETTLE
-				attacks.physicsAt = os.clock() + math.max(0.01, math.min(SETTLE, repDelay))
-			end
+			if changed then attacks.burstAt, attacks.burstAmmo = nil, nil end
+			attacks.physicsAt = os.clock() + (mode == "knife" and KNIFE_SETTLE or SETTLE)
 		end
-
 		attacks.attackTarget = target.part
-		place(attacks, root, held)
-		return held, os.clock() >= attacks.physicsAt
+		place(attacks, root, attacks.attackPose)
+		return attacks.attackPose, os.clock() >= attacks.physicsAt
 	end
 
 	local function beginBurst(attacks, now)
@@ -4425,11 +4221,10 @@ local Attacks = (function(ctx, mp)
 		local now = os.clock()
 		if attacks.equipItem == item and now < attacks.equipAt then return end
 		attacks.equipItem, attacks.equipAt = item, now + 0.12
-		local idx = type(item.Data) == "table" and item.Data.ItemIndex or nil
 		if type(attacks.deps.equip) == "function" then
 			attacks.deps.equip(fighter, item)
-		elseif type(fighter.EquipItem) == "function" and idx ~= nil then
-			task.spawn(pcall, fighter.EquipItem, fighter, idx)
+		elseif type(fighter.EquipItem) == "function" and type(item.Data) == "table" and item.Data.ItemIndex ~= nil then
+			task.spawn(pcall, fighter.EquipItem, fighter, item.Data.ItemIndex)
 		end
 	end
 
@@ -4443,125 +4238,61 @@ local Attacks = (function(ctx, mp)
 
 	local function knife(attacks, fighter, root, item, target)
 		local deps = attacks.deps
-		if fighter.EquippedItem ~= item then
-			equip(attacks, fighter, item)
-			settle(attacks, root)
-			return "void..."
-		end
-		if not target or not target.part or tick() < (item._equip_cooldown or 0) then
-			settle(attacks, root)
-			return "void..."
-		end
-		if spamming(attacks) then
-			settle(attacks, root)
-			return "void spamming..."
-		end
-
+		if fighter.EquippedItem ~= item then equip(attacks, fighter, item); settle(attacks, root); return "void..." end
+		if not target or not target.part or tick() < (item._equip_cooldown or 0) then settle(attacks, root); return "void..." end
+		if spamming(attacks) then settle(attacks, root); return "void spamming..." end
 		local now = os.clock()
 		local rotCf = CFrame.identity
 		if type(target.fighter) == "table" and type(target.fighter.GetRotationCFrame) == "function" then
 			local ok, r = pcall(target.fighter.GetRotationCFrame, target.fighter)
 			if ok and typeof(r) == "CFrame" then rotCf = r end
 		end
-		local facing = CFrame.new(target.part.Position) * rotCf
-		local behind = facing * CFrame.new(0, 0, 3.15)
-		local previous = attacks.attackPose
+		local behind = CFrame.new(target.part.Position) * rotCf * CFrame.new(0, 0, 3.15)
+		local prev = attacks.attackPose
 		local pose, ready = attach(attacks, root, item, target, "knife", behind)
 		local aim = CFrame.lookAt(pose.Position, target.part.Position)
-
-		if previous ~= pose or (ready and now >= attacks.swingAt) then
+		if prev ~= pose or (ready and now >= attacks.swingAt) then
 			local pitch, yaw = aim:ToOrientation()
 			CameraHold.send(deps.hold, Pose.encode(pitch, yaw))
 		end
 		if ready and now >= attacks.swingAt then
-			if not Swing.send(deps.use, deps.enums, item, aim, target.part, true) then
-				settle(attacks, root)
-				return "invalid knife animation... (void)"
-			end
+			if not Swing.send(deps.use, deps.enums, item, aim, target.part, true) then settle(attacks, root); return "invalid knife animation... (void)" end
 			attacks.swingAt = now + 1 / 240
 			beginBurst(attacks, now)
 		end
-
 		return ready and string.format("backstabbing %s...", tostring(target.name)) or string.format("attaching %s...", tostring(target.name))
 	end
 
 	local function melee(attacks, fighter, root, item, target)
 		local deps = attacks.deps
-		local function waitVoid()
-			settle(attacks, root)
-			attacks.meleeAt = os.clock() + SETTLE
-		end
-		if fighter.EquippedItem ~= item then
-			equip(attacks, fighter, item)
-			waitVoid()
-			return "void..."
-		end
-		if not target or not target.part or tick() < (item._equip_cooldown or 0) then
-			waitVoid()
-			return "void..."
-		end
-		if spamming(attacks) then
-			waitVoid()
-			return "void spamming..."
-		end
-
+		if fighter.EquippedItem ~= item then equip(attacks, fighter, item); settle(attacks, root); return "void..." end
+		if not target or not target.part or tick() < (item._equip_cooldown or 0) then settle(attacks, root); return "void..." end
+		if spamming(attacks) then settle(attacks, root); return "void spamming..." end
 		local now = os.clock()
 		local pose, ready = attach(attacks, root, item, target, "melee", around(target, 3))
 		local aim = CFrame.lookAt(pose.Position, target.part.Position)
 		if ready and now >= attacks.meleeAt and now >= attacks.swingAt then
-			if not Swing.send(deps.use, deps.enums, item, aim, target.part, false) then
-				waitVoid()
-				return "invalid melee animation... (void)"
-			end
+			if not Swing.send(deps.use, deps.enums, item, aim, target.part, false) then settle(attacks, root); return "invalid melee animation... (void)" end
 			attacks.swingAt = now + 1 / 120
 			beginBurst(attacks, now)
 		end
 		return ready and string.format("attacking %s...", tostring(target.name)) or string.format("attaching %s...", tostring(target.name))
 	end
 
-	local function reload(attacks, item)
-		local deps = attacks.deps
-		if type(item) ~= "table" or type(item.StartReloading) ~= "function" then return end
-		local now = os.clock()
-		if attacks.reloadItem == item and now < attacks.reloadAt then return end
-		attacks.reloadItem, attacks.reloadAt = item, now + 0.15
-		local ok, res = pcall(function() return { item:StartReloading() } end)
-		if not ok or type(res) ~= "table" or table.remove(res, 1) ~= true then return end
-		local action = table.remove(res, 1)
-		if type(action) ~= "string" then return end
-		local args = {}
-		for idx, val in ipairs(res) do args[utf8.char(idx)] = val end
-		if type(deps.use) == "function" and type(deps.enums) == "table" and type(deps.enums.ToEnum) == "function" then
-			local okId, objId = pcall(function()
-				return type(item.Get) == "function" and item:Get("ObjectID") or (item.Data and item.Data.ItemIndex)
-			end)
-			local okAct, actEnum = pcall(deps.enums.ToEnum, deps.enums, action)
-			if okId and objId ~= nil and okAct and actEnum then
-				deps.use(objId, actEnum, args, nil)
-			end
-		end
-	end
-
 	local function chooseGun(guns, options)
 		if type(guns) ~= "table" or #guns == 0 then return nil end
 		local first, last, step = 1, #guns, 1
-		if not options.primary then
-			first, last, step = #guns, 1, -1
-		end
-		local chosen = nil
+		if not options.primary then first, last, step = #guns, 1, -1 end
+		local fallback = nil
 		for idx = first, last, step do
 			local item = guns[idx]
 			local loaded, empty = readItemAmmo(item)
+			local reloading = tick() < (item._reload_cooldown or 0)
 			local cand = { item = item, loaded = loaded, empty = empty }
-			if loaded or not empty then
-				local reloading = tick() < (item._reload_cooldown or 0)
-				if not options.swapWhenEmpty or (loaded and not reloading) then
-					return cand
-				end
-				chosen = chosen or cand
-			end
+			if loaded and not reloading then return cand end
+			if not empty and not fallback then fallback = cand end
 		end
-		return chosen
+		return (not options.swapWhenEmpty) and fallback or nil
 	end
 
 	local function findFallbackMelee(fighter, preferredMode)
@@ -4582,97 +4313,48 @@ local Attacks = (function(ctx, mp)
 
 	local function shootGun(deps, item, hitPart, aim, attempts)
 		if type(deps.use) ~= "function" or type(deps.enums) ~= "table" or type(deps.enums.ToEnum) ~= "function" then return end
-		local okId, objId = pcall(function()
-			return type(item.Get) == "function" and item:Get("ObjectID") or (item.Data and item.Data.ItemIndex)
-		end)
+		local okId, objId = pcall(function() return type(item.Get) == "function" and item:Get("ObjectID") or (item.Data and item.Data.ItemIndex) end)
 		local okAct, shootEnum = pcall(deps.enums.ToEnum, deps.enums, "StartShooting")
 		if not okId or objId == nil or not okAct or not shootEnum then return end
 		local count = math.clamp(math.floor(tonumber(attempts) or 1), 1, 3)
 		local util = deps.utility
-		local encShot = (type(util) == "table" and type(util.EncodeCFrame) == "function")
-			and util:EncodeCFrame(aim)
-			or Shot.pack(aim)
-		local encSpread = (type(util) == "table" and type(util.EncodeCFrame) == "function")
-			and util:EncodeCFrame(CFrame.new(0.43, 0.25, 0.42))
-			or Shot.pack(Shot.scatter())
-
+		local encShot = (type(util) == "table" and type(util.EncodeCFrame) == "function") and util:EncodeCFrame(aim) or Shot.pack(aim)
+		local encSpread = (type(util) == "table" and type(util.EncodeCFrame) == "function") and util:EncodeCFrame(CFrame.new(0.43, 0.25, 0.42)) or Shot.pack(Shot.scatter())
 		for _ = 1, count do
-			local payload = {
+			pcall(deps.use, objId, shootEnum, {
 				[utf8.char(1)] = {
 					[utf8.char(0)] = encShot,
 					[utf8.char(1)] = encShot,
 					[utf8.char(2)] = hitPart,
 					[utf8.char(3)] = encSpread,
 				},
-			}
-			pcall(deps.use, objId, shootEnum, payload, nil)
+			}, nil)
 		end
 	end
 
-	local function gun(attacks, fighter, root, guns, target, status)
+	local function gun(attacks, fighter, root, guns, target, status, dt)
 		local options = type(attacks.deps.settings) == "function" and attacks.deps.settings() or {}
 		local chosen = chooseGun(guns, options)
-		if not chosen then
-			settle(attacks, root)
-			return "out of ammo... (melee)", true
-		end
-
+		if not chosen then settle(attacks, root); return "out of ammo... (melee)", true end
 		local item = chosen.item
-		if fighter.EquippedItem ~= item then
-			equip(attacks, fighter, item)
-			settle(attacks, root)
-			return "void...", false
-		end
-
+		if fighter.EquippedItem ~= item then equip(attacks, fighter, item); settle(attacks, root); return "void...", false end
 		local now = os.clock()
-		if tick() < (item._equip_cooldown or 0) then
-			settle(attacks, root)
-			return "void...", false
-		end
-		if tick() < (item._reload_cooldown or 0) then
-			settle(attacks, root)
-			return "reloading...", false
-		end
-		if status ~= "RoundStarted" then
-			settle(attacks, root)
-			return "void...", false
-		end
-		if not chosen.loaded and not chosen.empty then
-			reload(attacks, item)
-			settle(attacks, root)
-			return "reloading...", false
-		end
-		if not target or not target.part then
-			settle(attacks, root)
-			return "void...", false
-		end
-		if spamming(attacks) then
-			settle(attacks, root)
-			return "void spamming...", false
-		end
+		if tick() < (item._equip_cooldown or 0) then settle(attacks, root); return "void...", false end
+		if tick() < (item._reload_cooldown or 0) then settle(attacks, root); return "reloading...", false end
+		if status ~= "RoundStarted" then settle(attacks, root); return "void...", false end
+		if not target or not target.part then settle(attacks, root); return "void...", false end
+		if spamming(attacks) then settle(attacks, root); return "void spamming...", false end
 
 		local hitPart = resolveHitPart(target, options)
 		local pos = hitPart.Position
 		local cfg = gunAtkCfg(options)
-		attacks.orbitAngle = (attacks.orbitAngle or 0) + (9000 * (1 / 60))
+		attacks.orbitAngle = (attacks.orbitAngle or 0) + (9000 * (tonumber(dt) or (1 / 60)))
 		local basePose = behindEquippedShield(target, 3.25)
-			or (pos + Vector3.new(
-				math.cos(attacks.orbitAngle) * cfg.radius,
-				cfg.vertical + cfg.height,
-				math.sin(attacks.orbitAngle) * cfg.radius
-			))
+			or (pos + Vector3.new(math.cos(attacks.orbitAngle) * cfg.radius, cfg.vertical + cfg.height, math.sin(attacks.orbitAngle) * cfg.radius))
 		local eye = Vector3.new(0, isCrouching(fighter) and CROUCHED_EYE or EYE, 0)
 		local clear = type(attacks.deps.clear) == "function" and attacks.deps.clear or function() return true end
-		local hasShield = shield(target.fighter)
-		local held = (attacks.attackMode == "gun" and attacks.attackItem == item and not hasShield) and attacks.attackPose or nil
-		local route = (held and not attacks.poseFired and attacks.attackTarget == target.part and clear(held.Position + eye, pos))
-			and held
-			or Origins.gun(pos, basePose, eye, held, clear)
-
-		if not route then
-			settle(attacks, root)
-			return string.format("blocked %s... (void)", tostring(target.name)), false
-		end
+		local route = Origins.gun(pos, basePose, eye, attacks.attackPose, clear)
+		if not route then settle(attacks, root); return string.format("blocked %s... (void)", tostring(target.name)), false end
 
 		local pose, ready = attach(attacks, root, item, target, "gun", route)
 		local aim = predictGunAim(pose.Position + eye, hitPart, options)
@@ -4681,31 +4363,24 @@ local Attacks = (function(ctx, mp)
 			beginBurst(attacks, now)
 			shootGun(attacks.deps, item, hitPart, aim, options.shootAttempts)
 		end
-
 		return (ready and string.format("killing %s...", tostring(target.name)) or string.format("attaching %s...", tostring(target.name))), false
 	end
 
-	function M.cycle(attacks, fighter, root, target, status, _)
-		if type(attacks) ~= "table" or type(fighter) ~= "table" then
-			return nil, "idle"
-		end
+	function M.cycle(attacks, fighter, root, target, status, dt)
+		if type(attacks) ~= "table" or type(fighter) ~= "table" then return nil, "idle" end
 		attacks.server = nil
 		local opts = type(attacks.deps.settings) == "function" and attacks.deps.settings() or {}
 		local mode = opts.mode or "gun"
 		local guns, chosen = {}, nil
-		local items = fighter.Items or {}
-		for i = 1, #items do
-			local item = items[i]
+		for _, item in ipairs(fighter.Items or {}) do
 			if type(item) == "table" then
 				local itemType = type(item.Info) == "table" and item.Info.Type or nil
 				if itemType == "Gun" or INFINITE_AMMO_WEAPONS[item.Name] then
 					table.insert(guns, item)
 				elseif mode == "knife" and item.Name == "Knife" then
-					chosen = item
-					break
+					chosen = item; break
 				elseif mode == "melee" and (itemType == "Melee" or MELEE_NMS[item.Name]) then
-					chosen = item
-					break
+					chosen = item; break
 				end
 			end
 		end
@@ -4717,45 +4392,24 @@ local Attacks = (function(ctx, mp)
 			doing = melee(attacks, fighter, root, chosen, target)
 		elseif #guns > 0 then
 			local spent
-			doing, spent = gun(attacks, fighter, root, guns, target, status)
+			doing, spent = gun(attacks, fighter, root, guns, target, status, dt)
 			if spent then
 				local fallbackMelee = findFallbackMelee(fighter, mode)
-				if fallbackMelee then
-					doing = melee(attacks, fighter, root, fallbackMelee, target)
-				else
-					doing = "out of ammo (no melee)"
-				end
+				doing = fallbackMelee and melee(attacks, fighter, root, fallbackMelee, target) or "out of ammo (no melee)"
 			end
 		else
 			local fallbackMelee = findFallbackMelee(fighter, mode)
-			if fallbackMelee then
-				doing = melee(attacks, fighter, root, fallbackMelee, target)
-			else
-				doing = "invalid weapons for ragebot"
-			end
+			doing = fallbackMelee and melee(attacks, fighter, root, fallbackMelee, target) or "invalid weapons for ragebot"
 		end
-
 		return attacks.server, doing
 	end
-
 	return M
-end)(infra, motionAndPackets);
+end)(infra, motionAndPackets)
 
 local RagebotEngine = (function(c, inf, mp, atk)
 	local E = {}
-	local ORDER = 1
-	local GameModules = inf.GameModules
-	local Identity = inf.Identity
-	local RageReport = inf.RageReport
-	local Desync = mp.Desync
-	local CameraHold = mp.CameraHold
-	local Encoder = mp.Encoder
-	local Origins = mp.Origins
-	local Void = mp.Void
-	local Targets = mp.Targets
-	local FighterEvents = mp.FighterEvents
-	local players = inf.players
-	local workspace = c.workspace
+	local GameModules, Identity, RageReport, Desync, CameraHold, Encoder, Origins, Void, Targets, FighterEvents, players, workspace =
+		inf.GameModules, inf.Identity, inf.RageReport, mp.Desync, mp.CameraHold, mp.Encoder, mp.Origins, mp.Void, mp.Targets, mp.FighterEvents, inf.players, c.workspace
 
 	function E.start(run, settings, services, notify, counterOn)
 		local me = GameModules.player()
@@ -4765,14 +4419,9 @@ local RagebotEngine = (function(c, inf, mp, atk)
 		local utility = GameModules.shared("Utility")
 		local constants = GameModules.shared("CONSTANTS")
 		local useItem = GameModules.remote({ "Replication", "Fighter", "UseItem" })
-		local setIdentity = type(setthreadidentity) == "function" and setthreadidentity or nil
-		local setHidden = type(sethiddenproperty) == "function" and sethiddenproperty or nil
-		local terrain = workspace and workspace.Terrain
-		local real = nil
+		local real, lastRepRoot, lastIdentityAt = nil, nil, 0
 		local params = RaycastParams.new()
 		params.FilterType = Enum.RaycastFilterType.Exclude
-		local lastRepRoot = nil
-		local lastIdentityAt = 0
 
 		local function duel()
 			local cur = type(spectate) == "table" and spectate.CurrentDuelSubject or nil
@@ -4780,7 +4429,6 @@ local RagebotEngine = (function(c, inf, mp, atk)
 		end
 
 		Encoder.use(run, services)
-
 		local priority = Targets.priority(settings, function(msg)
 			Identity.restore()
 			if type(notify) == "function" then pcall(notify, msg) end
@@ -4791,13 +4439,9 @@ local RagebotEngine = (function(c, inf, mp, atk)
 			enums = enums,
 			utility = utility,
 			use = function(...)
-				if useItem and type(useItem.FireServer) == "function" then
-					useItem:FireServer(...)
-				end
+				if useItem and type(useItem.FireServer) == "function" then useItem:FireServer(...) end
 			end,
-			hide = Void.resolver(duel, type(constants) == "table" and constants.IS_PRIVATE_SERVER == true, function()
-				return real
-			end),
+			hide = Void.resolver(duel, type(constants) == "table" and constants.IS_PRIVATE_SERVER == true, function() return real end),
 			hold = CameraHold.use(run, services),
 			clear = function(from, to)
 				if typeof(from) ~= "Vector3" or typeof(to) ~= "Vector3" then return false end
@@ -4806,25 +4450,6 @@ local RagebotEngine = (function(c, inf, mp, atk)
 			equip = function(fighter, item)
 				if type(fighter) == "table" and type(fighter.EquipItem) == "function" and type(item) == "table" and type(item.Data) == "table" and item.Data.ItemIndex ~= nil then
 					run:spawn(function() pcall(fighter.EquipItem, fighter, item.Data.ItemIndex) end)
-				end
-			end,
-			replicationDelay = function()
-				local ping = 0
-				if me and type(me.GetNetworkPing) == "function" then
-					local ok, p = pcall(me.GetNetworkPing, me)
-					if ok and type(p) == "number" then ping = p end
-				end
-				return math.max(0.05, ping * 2 + 1 / 30)
-			end,
-			replicate = function(root)
-				local now = os.clock()
-				if setIdentity and (now - lastIdentityAt) > 0.25 then
-					lastIdentityAt = now
-					pcall(setIdentity, 8)
-				end
-				if setHidden and terrain and root and root.Parent and lastRepRoot ~= root then
-					lastRepRoot = root
-					pcall(setHidden, root, "PhysicsRepRootPart", terrain)
 				end
 			end,
 		})
@@ -4838,7 +4463,7 @@ local RagebotEngine = (function(c, inf, mp, atk)
 					local attacker = (typeof(part) == "Instance" and part.Parent and players) and players:GetPlayerFromCharacter(part.Parent) or nil
 					local opts = type(settings) == "function" and settings() or {}
 					if attacker and RageReport.get(services) ~= nil and type(opts.join) == "table" and opts.join.attackers then
-						Targets.prioritize(priority, attacker, me)
+						Targets.prioritize(priority, attacker, me, "attacker")
 					end
 				end)
 			end
@@ -4851,40 +4476,32 @@ local RagebotEngine = (function(c, inf, mp, atk)
 			RageReport.set(services, nil)
 		end
 
-		Desync.join(run, services, ORDER, function(cframe, root, dt)
+		Desync.join(run, services, 1, function(cframe, root, dt)
 			local fighter = type(fighters) == "table" and fighters.LocalFighter or nil
 			local opts = type(settings) == "function" and settings() or {}
 			if c.isUIOpen() or not opts.active or (type(counterOn) == "function" and counterOn()) or type(fighter) ~= "table" then
 				stop()
 				return nil
 			end
-
 			real = cframe.Position
 			local cur = duel()
 			local status = (cur and type(cur.Data) == "table") and cur.Data.Status or nil
 			local duelers = (cur and type(cur._duelers_by_player) == "table") and cur._duelers_by_player or nil
 			local excluded = {}
-
 			if me and me.Character then table.insert(excluded, me.Character) end
 			if duelers then
 				for plr in pairs(duelers) do
 					if plr and plr.Character then table.insert(excluded, plr.Character) end
 				end
 			end
-			local cam = workspace and workspace.CurrentCamera
-			if cam then table.insert(excluded, cam) end
+			if workspace.CurrentCamera then table.insert(excluded, workspace.CurrentCamera) end
 			params.FilterDescendantsInstances = excluded
 
 			local function reachable(checked)
 				if opts.mode ~= "gun" then return true end
 				if type(checked) ~= "table" or not checked.part then return false end
 				local pos = checked.part.Position
-				local crouch = false
-				if type(fighter.IsCrouching) == "function" then
-					local okC, c2 = pcall(fighter.IsCrouching, fighter)
-					crouch = okC and c2 == true
-				end
-				local eye = Vector3.new(0, crouch and 0.25 or 1.75, 0)
+				local eye = Vector3.new(0, 1.75, 0)
 				return Origins.gun(pos, pos + Vector3.new(0, 3, 0), eye, attacks.attackPose, function(from, to)
 					return workspace:Raycast(from, to - from, params) == nil
 				end) ~= nil
@@ -4892,55 +4509,26 @@ local RagebotEngine = (function(c, inf, mp, atk)
 
 			local target = (status == "RoundStarted" and duelers) and Targets.pick(priority, duelers, me, reachable) or nil
 			local server, doing = atk.cycle(attacks, fighter, root, target, status, dt)
-
 			RageReport.set(services, { status = doing, target = target and target.part or nil })
 			return server
 		end, stop)
 
 		if run and run.add then run:add(stop) end
 	end
-
 	return E
 end)(core, infra, motionAndPackets, Attacks);
 
 (function(c, engine, rb)
 	local config = {
 		target = {
-			enabled = false,
-			character = nil,
-			auto = false,
-			autoshoot = true,
-			shootAttempts = 1,
-			hitpart = "Head",
-			lastchar = nil,
-			lastplayer = nil,
-			manualkey = false,
-			immune = false,
-			attackPosition = "default",
-			attackCustomEnabled = false,
-			customHeight = 2,
-			customFront = 0,
-			customSide = 0,
-			customVertical = 0,
-			customRadius = 0,
-			underOffset = 4,
-			weaponPick = "primary",
-			rageMasterOn = false,
-			masterKeybind = "None",
-			noAmmoAction = "swap",
-			priorityPlayer = "None",
-			autoPrioritize = false,
-			enablePriorityPlayer = false,
-			detectVoidCheaters = false,
-			playerSearchQuery = "",
+			enabled = false, character = nil, auto = false, autoshoot = true, shootAttempts = 1,
+			hitpart = "Head", lastchar = nil, lastplayer = nil, manualkey = false, immune = false,
+			attackPosition = "default", attackCustomEnabled = false, customHeight = 2, customFront = 0,
+			customSide = 0, customVertical = 0, customRadius = 0, underOffset = 4, weaponPick = "primary",
+			rageMasterOn = false, masterKeybind = "None", noAmmoAction = "swap", priorityPlayer = "None",
+			autoPrioritize = false, enablePriorityPlayer = false, detectVoidCheaters = false, playerSearchQuery = "",
 		},
-		prediction = {
-			enabled = false,
-			multiplier = 1.2,
-			velocity = Vector3.new(0, 0, 0),
-			lastposition = nil,
-			lasttime = 0,
-		},
+		prediction = { enabled = false, multiplier = 1.2, velocity = Vector3.zero, lastposition = nil, lasttime = 0 },
 		orbit = { active = false, angle = 0, serverpos = nil, connection = nil, speed = 9000, height = 0, radius = 0 },
 		state = { reloading = false, outofammo = false, csyncactive = false, reloadStartedAt = 0, overrideSlot = nil, waitingForFullMag = false },
 		voidspam = { enabled = false, shoot_time = 0.1, hide_time = 0.25, phase = nil, lastswitch = 0, currentduration = 0 },
@@ -4971,8 +4559,7 @@ end)(core, infra, motionAndPackets, Attacks);
 		local enabled = (type(tglMap) == "table" and type(tglMap.TargetOn) == "table" and tglMap.TargetOn.Value == true)
 			or (type(optMap) == "table" and type(optMap.TargetOn) == "table" and optMap.TargetOn.Value == true)
 			or (config.target.rageMasterOn == true)
-		if not enabled then return false end
-		return isRageKeyHeld()
+		return enabled and isRageKeyHeld()
 	end
 
 	local function isActive()
@@ -5004,6 +4591,8 @@ end)(core, infra, motionAndPackets, Attacks);
 			primary = mode ~= "secondary",
 			swapWhenEmpty = config.target.noAmmoAction == "swap",
 			autoPrioritize = config.target.autoPrioritize == true,
+			enablePriorityPlayer = config.target.enablePriorityPlayer == true,
+			priorityPlayer = config.target.priorityPlayer or "None",
 			notify = config.priority.notify ~= false,
 			join = {
 				["attackers"] = config.priority.attackers ~= false,
@@ -5013,19 +4602,13 @@ end)(core, infra, motionAndPackets, Attacks);
 	end
 
 	local function stopRagebotEngine()
-		if activeRunner then
-			activeRunner:close()
-			activeRunner = nil
-		end
+		if activeRunner then activeRunner:close(); activeRunner = nil end
 		config.target.enabled = false
 		config.target.character = nil
 	end
 
 	local function startRagebotEngine()
-		if activeRunner then
-			activeRunner:close()
-			activeRunner = nil
-		end
+		if activeRunner then activeRunner:close(); activeRunner = nil end
 		activeRunner = rootScope:child()
 		engine.start(activeRunner, readRagebotSettings, engineServices, function(msg)
 			local lib = rawget(_G, "Library") or Library
@@ -5044,67 +4627,16 @@ end)(core, infra, motionAndPackets, Attacks);
 		end
 	end
 
-	local function getweapon()
-		local ok, name = pcall(function()
-			local viewmodels = c.workspace:FindFirstChild("ViewModels")
-			local firstperson = viewmodels and viewmodels:FindFirstChild("FirstPerson")
-			if not firstperson then return nil end
-			for _, child in ipairs(firstperson:GetChildren()) do
-				local parts = {}
-				for part in child.Name:gmatch("[^-]+") do table.insert(parts, part:match("^%s*(.-)%s*$")) end
-				if #parts >= 2 then return parts[2] end
-			end
-			return nil
-		end)
-		return ok and name or nil
-	end
-
-	local function muzzlepos()
-		local ok, pos = pcall(function()
-			local viewModels = c.workspace:FindFirstChild("ViewModels")
-			local firstPerson = viewModels and viewModels:FindFirstChild("FirstPerson")
-			if not firstPerson or not c.player then return nil end
-			for _, model in ipairs(firstPerson:GetChildren()) do
-				if model.Name:find(c.player.Name, 1, true) then
-					local muzzle = model:FindFirstChild("_muzzle", true)
-					if muzzle and (muzzle:IsA("Attachment") or muzzle:IsA("BasePart")) then return muzzle.WorldPosition end
-				end
-			end
-			return nil
-		end)
-		return ok and pos or nil
-	end
-
-	local function getammo()
-		local lf = type(c.modules.fighter) == "table" and c.modules.fighter.LocalFighter or nil
-		local item = type(lf) == "table" and lf.EquippedItem or nil
-		if type(item) == "table" then
-			local cur = (type(item.Data) == "table" and item.Data.Ammo) or 0
-			local maxAmmo = (type(item.Info) == "table" and item.Info.MaxAmmo) or cur
-			local isMelee = (type(item.Info) == "table" and item.Info.Type == "Melee") or false
-			return tonumber(cur) or 0, tonumber(maxAmmo) or 0, isMelee
-		end
-		return 0, 0, false
-	end
-
-	local function valid(char)
-		if typeof(char) ~= "Instance" or not char.Parent then return false end
-		local hum = char:FindFirstChildOfClass("Humanoid")
-		if not hum or hum.Health <= 0 then return false end
-		local plr = c.players and c.players:GetPlayerFromCharacter(char)
-		return plr ~= nil and plr ~= c.player
-	end
-
 	local function nearest()
-		local myChar = c.player and c.player.Character
-		local myRoot = myChar and myChar:FindFirstChild("HumanoidRootPart")
+		local myRoot = c.player and c.player.Character and c.player.Character:FindFirstChild("HumanoidRootPart")
 		local myPos = (myRoot and myRoot:IsA("BasePart") and myRoot.Position) or (c.camera and c.camera.CFrame.Position) or Vector3.zero
 		local best, bestDist = nil, math.huge
 		if c.players then
 			for _, plr in ipairs(c.players:GetPlayers()) do
-				if plr ~= c.player and plr.Character and valid(plr.Character) then
+				if plr ~= c.player and plr.Character then
+					local hum = plr.Character:FindFirstChildOfClass("Humanoid")
 					local root = plr.Character:FindFirstChild("HumanoidRootPart")
-					if root and root:IsA("BasePart") then
+					if hum and hum.Health > 0 and root and root:IsA("BasePart") then
 						local d = (root.Position - myPos).Magnitude
 						if d < bestDist then best, bestDist = plr.Character, d end
 					end
@@ -5112,23 +4644,6 @@ end)(core, infra, motionAndPackets, Attacks);
 			end
 		end
 		return best
-	end
-
-	local function settarget(char)
-		config.target.enabled = char ~= nil
-		config.target.character = char
-		config.target.lastchar = char
-		config.target.lastplayer = (char and c.players) and c.players:GetPlayerFromCharacter(char) or nil
-		syncRagebotEngine()
-	end
-
-	local function cleartarget()
-		config.target.enabled = false
-		config.target.character = nil
-		config.target.lastchar = nil
-		config.target.lastplayer = nil
-		config.target.manualkey = false
-		syncRagebotEngine()
 	end
 
 	local function eqSlot()
@@ -5142,30 +4657,14 @@ end)(core, infra, motionAndPackets, Attacks);
 					or (pick == "secondary" and item.Data.ItemIndex == 2)
 					or (pick == "melee" and type(item.Info) == "table" and item.Info.Type == "Melee")
 					or (pick == "knife" and item.Name == "Knife")
-				if match and type(lf.EquipItem) == "function" then
-					pcall(lf.EquipItem, lf, item.Data.ItemIndex)
-					break
-				end
+				if match and type(lf.EquipItem) == "function" then pcall(lf.EquipItem, lf, item.Data.ItemIndex); break end
 			end
 		end
 	end
 
-	rb.config = config
-	rb.nearest = nearest
-	rb.settarget = settarget
-	rb.cleartarget = cleartarget
-	rb.getammo = getammo
-	rb.getweapon = getweapon
-	rb.muzzlepos = muzzlepos
-	rb.valid = valid
-	rb.player = c.player
-	rb.eqSlot = eqSlot
-	rb.start = startRagebotEngine
-	rb.stop = stopRagebotEngine
-	rb.sync = syncRagebotEngine
-	rb.scope = rootScope
-	rb.services = engineServices
-end)(core, RagebotEngine, ragebot);
+	rb.config, rb.nearest, rb.eqSlot, rb.start, rb.stop, rb.sync, rb.scope, rb.services =
+		config, nearest, eqSlot, startRagebotEngine, stopRagebotEngine, syncRagebotEngine, rootScope, engineServices
+end)(core, RagebotEngine, ragebot)
 
 if type(Tabs) == "table" and Tabs.Aimbot and type(Tabs.Aimbot.AddLeftTabbox) == "function" then
 	pcall(function()
@@ -5186,11 +4685,9 @@ if type(Tabs) == "table" and Tabs.Aimbot and type(Tabs.Aimbot.AddLeftTabbox) == 
 			elseif type(tgls) == "table" and type(tgls.TargetOn) == "table" then
 				active = tgls.TargetOn.Value == true
 			end
-
 			ragebot.config.target.rageMasterOn = active
 			if active then
-				local target = ragebot.nearest()
-				if target then
+				if ragebot.nearest() then
 					ragebot.config.target.manualkey = true
 					ragebot.config.target.enabled = true
 				end
@@ -5203,21 +4700,14 @@ if type(Tabs) == "table" and Tabs.Aimbot and type(Tabs.Aimbot.AddLeftTabbox) == 
 		end
 
 		local targetOnToggle = rageui.ragebottab:AddToggle("TargetOn", {
-			Text = "enable",
-			Default = false,
+			Text = "enable", Default = false,
 			Callback = function(val)
 				ragebot.config.target.rageMasterOn = val == true
 				if val then
 					if ragebot.config.target.auto then ragebot.sync(); return end
-					local target = ragebot.nearest()
-					if target then
-						ragebot.config.target.manualkey = true
-						ragebot.config.target.enabled = true
-					end
+					if ragebot.nearest() then ragebot.config.target.manualkey = true; ragebot.config.target.enabled = true end
 				elseif not ragebot.config.target.auto then
-					ragebot.config.target.enabled = false
-					ragebot.config.target.character = nil
-					ragebot.config.target.manualkey = false
+					ragebot.config.target.enabled = false; ragebot.config.target.character = nil; ragebot.config.target.manualkey = false
 				end
 				ragebot.sync()
 			end,
@@ -5225,70 +4715,34 @@ if type(Tabs) == "table" and Tabs.Aimbot and type(Tabs.Aimbot.AddLeftTabbox) == 
 
 		if targetOnToggle and type(targetOnToggle.AddKeyPicker) == "function" then
 			targetOnToggle:AddKeyPicker("TargetMasterKey", {
-				Text = "Ragebot",
-				Default = "None",
-				Mode = "Toggle",
-				SyncToggleState = true,
-				NoUI = false,
-				Callback = function(v)
-					ragebot.config.target.masterKeybind = v
-					task.defer(syncRageStateFromUI)
-				end,
+				Text = "Ragebot", Default = "None", Mode = "Toggle", SyncToggleState = true, NoUI = false,
+				Callback = function(v) ragebot.config.target.masterKeybind = v; task.defer(syncRageStateFromUI) end,
 			})
 		end
 
 		rageui.ragebottab:AddDropdown("RageWeaponPick", {
-			Text = "weapon",
-			Default = ragebot.config.target.weaponPick or "primary",
+			Text = "weapon", Default = ragebot.config.target.weaponPick or "primary",
 			Values = { "primary", "secondary", "knife", "melee" },
-			Callback = function(val)
-				ragebot.config.target.weaponPick = val
-				if ragebot.eqSlot then ragebot.eqSlot() end
-			end,
+			Callback = function(val) ragebot.config.target.weaponPick = val; if ragebot.eqSlot then ragebot.eqSlot() end end,
 		})
-
 		rageui.ragebottab:AddDropdown("NoAmmoAction", {
-			Text = "out of ammo action",
-			Default = "swap",
-			Values = { "none", "swap" },
+			Text = "out of ammo action", Default = "swap", Values = { "none", "swap" },
 			Callback = function(val) ragebot.config.target.noAmmoAction = val end,
 		})
-
 		rageui.ragebottab:AddSlider("ShootAttempts", {
-			Text = "shoot attempts",
-			Default = 1,
-			Min = 1,
-			Max = 3,
-			Rounding = 0,
-			Suffix = "x",
-			Callback = function(val)
-				ragebot.config.target.shootAttempts = math.clamp(math.floor(tonumber(val) or 1), 1, 3)
-			end,
+			Text = "shoot attempts", Default = 1, Min = 1, Max = 3, Rounding = 0, Suffix = "x",
+			Callback = function(val) ragebot.config.target.shootAttempts = math.clamp(math.floor(tonumber(val) or 1), 1, 3) end,
 		})
-
 		rageui.ragebottab:AddToggle("VoidSpam", {
-			Text = "voidspam",
-			Default = false,
+			Text = "voidspam", Default = false,
 			Callback = function(val) ragebot.config.voidspam.enabled = val == true end,
 		})
-
 		rageui.ragebottab:AddSlider("VoidShootTime", {
-			Text = "attack time",
-			Default = 0.1,
-			Min = 0.01,
-			Max = 1,
-			Rounding = 2,
-			Suffix = "s",
+			Text = "attack time", Default = 0.1, Min = 0.01, Max = 1, Rounding = 2, Suffix = "s",
 			Callback = function(val) ragebot.config.voidspam.shoot_time = val end,
 		})
-
 		rageui.ragebottab:AddSlider("VoidHideTime", {
-			Text = "hide time",
-			Default = 0.25,
-			Min = 0.01,
-			Max = 1,
-			Rounding = 2,
-			Suffix = "s",
+			Text = "hide time", Default = 0.25, Min = 0.01, Max = 1, Rounding = 2, Suffix = "s",
 			Callback = function(val) ragebot.config.voidspam.hide_time = val end,
 		})
 
@@ -5323,42 +4777,33 @@ if type(Tabs) == "table" and Tabs.Aimbot and type(Tabs.Aimbot.AddLeftTabbox) == 
 			end
 		end
 
+		rageui.prioritytab:AddToggle("EnablePriorityPlayer", {
+			Text = "enable priority player", Default = false,
+			Callback = function(val) ragebot.config.target.enablePriorityPlayer = val == true end,
+		})
 		rageui.prioritytab:AddToggle("AutoPrioritize", {
-			Text = "auto prioritize",
-			Default = false,
+			Text = "auto prioritize", Default = false,
 			Callback = function(val) ragebot.config.target.autoPrioritize = val == true end,
 		})
 		rageui.prioritytab:AddToggle("PriorityNotify", {
-			Text = "send notification",
-			Default = true,
+			Text = "send notification", Default = true,
 			Callback = function(val) ragebot.config.priority.notify = val == true end,
 		})
 		rageui.prioritytab:AddToggle("PriorityAttackers", {
-			Text = "prioritize attackers",
-			Default = true,
+			Text = "prioritize attackers", Default = true,
 			Callback = function(val) ragebot.config.priority.attackers = val == true end,
 		})
 		rageui.prioritytab:AddToggle("PriorityVoided", {
-			Text = "prioritize voided players",
-			Default = true,
+			Text = "prioritize voided players", Default = true,
 			Callback = function(val) ragebot.config.priority.voidedPlayers = val == true end,
 		})
-
 		priorityDropdown = rageui.prioritytab:AddDropdown("PriorityPlayer", {
-			Text = "target priority",
-			Default = "None",
-			Values = getFilteredPlayerList(),
+			Text = "target priority", Default = "None", Values = getFilteredPlayerList(),
 			Callback = function(val) ragebot.config.target.priorityPlayer = val or "None" end,
 		})
-
 		rageui.prioritytab:AddInput("PlayerSearch", {
-			Text = "search player",
-			Default = "",
-			Placeholder = "Type name...",
-			Callback = function(text)
-				ragebot.config.target.playerSearchQuery = tostring(text or "")
-				refreshPriorityDropdown()
-			end,
+			Text = "search player", Default = "", Placeholder = "Type name...",
+			Callback = function(text) ragebot.config.target.playerSearchQuery = tostring(text or ""); refreshPriorityDropdown() end,
 		})
 
 		local plrsService = game:GetService("Players")
@@ -17668,74 +17113,165 @@ BackpackBox:AddButton("Inject into Backpack", function()
 	ReplicateDataKeys({ "UnclaimedRewards" })
 end)
 
+local Players = game:GetService("Players")
+local LocalPlayer = Players.LocalPlayer
+
 local MenuGroup = Tabs.Settings:AddLeftGroupbox("Menu", "wrench")
 
 MenuGroup:AddToggle("KeybindMenuOpen", {
-    Text = "Open Keybind Menu",
-    Default = Library.KeybindFrame.Visible,
-    Callback = function(value) 
-        Library.KeybindFrame.Visible = value 
-    end,
+	Text = "Open Keybind Menu",
+	Default = Library and Library.KeybindFrame and Library.KeybindFrame.Visible or false,
+	Callback = function(value)
+		if Library and Library.KeybindFrame then
+			Library.KeybindFrame.Visible = value
+		end
+	end,
 })
 
-local queueOnTeleport = queue_on_teleport or syn and syn.queue_on_teleport
-local scriptLoadstring = [[
-    loadstring(game:HttpGet("https://raw.githubusercontent.com/bryanttrott09-ctrl/Glow-Ware/refs/heads/main/dasdasdasdasdasdasd"))()
-]]
+local LOCAL_FILE = "GlowWareScript.lua"
+local SCRIPT_URL = "https://raw.githubusercontent.com/bryanttrott09-ctrl/Glow-Ware/refs/heads/main/dasdasdasdasdasdasd"
+
+local function getQueueFn()
+	local env = (typeof(getgenv) == "function" and getgenv()) or _G
+	return queue_on_teleport
+		or queueonteleport
+		or (syn and syn.queue_on_teleport)
+		or (env and (env.queue_on_teleport or env.queueonteleport))
+end
+
+local function buildQueuePayload(filePath, url)
+	return table.concat({
+		"if not game:IsLoaded() then game.Loaded:Wait() end",
+		"task.wait(1.5)",
+		"local env = (typeof(getgenv) == 'function' and getgenv()) or _G",
+		"env.GlowWare_Loaded = nil",
+		"local src",
+		"if typeof(isfile) == 'function' and typeof(readfile) == 'function' then",
+		"    local okFile, content = pcall(function()",
+		"        if isfile(" .. string.format("%q", filePath) .. ") then return readfile(" .. string.format("%q", filePath) .. ") end",
+		"    end)",
+		"    if okFile and type(content) == 'string' and #content > 100 then",
+		"        src = content",
+		"    end",
+		"end",
+		"if not src then",
+		"    for attempt = 1, 6 do",
+		"        local ok, res = pcall(game.HttpGet, game, " .. string.format("%q", url) .. ", true)",
+		"        if ok and type(res) == 'string' and #res > 100 then src = res break end",
+		"        task.wait(1.5 * attempt)",
+		"    end",
+		"end",
+		"if src then",
+		"    local fn, err = loadstring(src)",
+		"    if fn then task.spawn(pcall, fn) else warn('[GlowWare] Compile failed:', err) end",
+		"else",
+		"    warn('[GlowWare] AutoExec failed: no local file and HttpGet failed')",
+		"end",
+	}, "\n")
+end
+
+local function getAutoExecToggle()
+	local env = (typeof(getgenv) == "function" and getgenv()) or _G
+	local t = (env and env.Toggles) or rawget(_G, "Toggles") or Toggles
+	return t and t.TeleportQueueToggle
+end
+
+local function armTeleportQueue()
+	local queueOnTeleport = getQueueFn()
+	if not queueOnTeleport then
+		warn("[GlowWare] No queue_on_teleport API found")
+		return false
+	end
+	local ok, err = pcall(queueOnTeleport, buildQueuePayload(LOCAL_FILE, SCRIPT_URL))
+	if not ok then
+		warn("[GlowWare] queue_on_teleport failed:", err)
+		return false
+	end
+	return true
+end
+
+local function disarmTeleportQueue()
+	local queueOnTeleport = getQueueFn()
+	if queueOnTeleport then
+		pcall(queueOnTeleport, "local _ = nil")
+	end
+end
+
+if LocalPlayer and LocalPlayer.OnTeleport then
+	pcall(function()
+		LocalPlayer.OnTeleport:Connect(function(state)
+			local toggle = getAutoExecToggle()
+			if not (toggle and toggle.Value) then return end
+			if state == Enum.TeleportState.Started or state == Enum.TeleportState.InProgress then
+				armTeleportQueue()
+			end
+		end)
+	end)
+end
 
 MenuGroup:AddToggle("TeleportQueueToggle", {
-    Text = "Queue Script on Teleport",
-    Default = false,
-    Tooltip = "The script presists",
-    Callback = function(State)
-        if State then
-            if queueOnTeleport then
-                queueOnTeleport(scriptLoadstring)
-            else
-            end
-        else
-            if queueOnTeleport then
-                queueOnTeleport("") 
-            end
-        end
-    end
+	Text = "Auto Execute",
+	Default = false,
+	Tooltip = "The script persists across teleports",
+	Callback = function(State)
+		if State then
+			armTeleportQueue()
+		else
+			disarmTeleportQueue()
+		end
+	end,
 })
 
 MenuGroup:AddDivider()
 MenuGroup:AddLabel("Menu bind"):AddKeyPicker("MenuKeybind", { Default = "RightShift", NoUI = true, Text = "Menu keybind" })
-MenuGroup:AddButton("Unload", function() Library:Unload() end)
+MenuGroup:AddButton("Unload", function()
+	disarmTeleportQueue()
+	Library:Unload()
+end)
 
-Library.ToggleKeybind = Options.MenuKeybind
+local opts = rawget(_G, "Options") or (typeof(getgenv) == "function" and getgenv().Options) or Options
+if opts and opts.MenuKeybind then
+	Library.ToggleKeybind = opts.MenuKeybind
+end
 
 ThemeManager:SetLibrary(Library)
 SaveManager:SetLibrary(Library)
 
-SaveManager:IgnoreThemeSettings() 
-SaveManager:SetIgnoreIndexes({ 'MenuKeybind', 'TeleportQueueToggle' })
+SaveManager:IgnoreThemeSettings()
+SaveManager:SetIgnoreIndexes({ "MenuKeybind" })
 
-ThemeManager:SetFolder('GlowWareRivalsScript')
-SaveManager:SetFolder(' GlowWareRivalsConfigs') 
+ThemeManager:SetFolder("GlowWareRivalsScript")
+SaveManager:SetFolder("GlowWareRivalsConfigs")
 
 SaveManager:BuildConfigSection(Tabs.Settings)
 
 pcall(function()
-    SaveManager:SetLibrary(Library)
-    SaveManager:IgnoreThemeSettings()
-    
-    if Library.SaveManager then
-        table.insert(Library.SaveManager.Parser, function(mode, cfgData)
-            if mode == "save" then
-                cfgData.Rivals_WEAPON_APPEARANCE_CONFIG = getgenv().Rivals_WEAPON_APPEARANCE_CONFIG
-            elseif mode == "load" and cfgData.Rivals_WEAPON_APPEARANCE_CONFIG then
-                getgenv().Rivals_WEAPON_APPEARANCE_CONFIG = cfgData.Rivals_WEAPON_APPEARANCE_CONFIG
-                getgenv().Rivals_applyFullLoadoutAppearance(true)
-            end
-        end)
-    end
+	if Library.SaveManager and type(Library.SaveManager.Parser) == "table" then
+		table.insert(Library.SaveManager.Parser, function(mode, cfgData)
+			if mode == "save" then
+				cfgData.Rivals_WEAPON_APPEARANCE_CONFIG = getgenv().Rivals_WEAPON_APPEARANCE_CONFIG
+			elseif mode == "load" and cfgData.Rivals_WEAPON_APPEARANCE_CONFIG then
+				getgenv().Rivals_WEAPON_APPEARANCE_CONFIG = cfgData.Rivals_WEAPON_APPEARANCE_CONFIG
+				if type(getgenv().Rivals_applyFullLoadoutAppearance) == "function" then
+					getgenv().Rivals_applyFullLoadoutAppearance(true)
+				end
+			end
+		end)
+	end
 end)
 
 ThemeManager:ApplyToTab(Tabs.Settings)
-SaveManager:LoadAutoloadConfig()
+pcall(function()
+	SaveManager:LoadAutoloadConfig()
+end)
+
+-- Re-arm after autoload settles so hop #2+ stays queued
+task.delay(1, function()
+	local toggle = getAutoExecToggle()
+	if toggle and toggle.Value then
+		armTeleportQueue()
+	end
+end)
 end)
 
 
