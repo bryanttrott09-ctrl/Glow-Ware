@@ -451,12 +451,12 @@ local SaveManager = {} do
 			else
 				self.Library:Notify('Clipboard unavailable; config placed in textbox.', 4)
 			end
-		end)
-
-		Options.SaveManager_ConfigString:OnChanged(function(value)
-			if syncingTextbox then return end
-			local trimmed = tostring(value or ''):match('^%s*(.-)%s*$')
-			if trimmed == '' or trimmed == lastAppliedString then return end
+		end):AddButton('Apply pasted config', function()
+			local raw = Options.SaveManager_ConfigString.Value
+			local trimmed = tostring(raw or ''):match('^%s*(.-)%s*$')
+			if trimmed == '' then
+				return self.Library:Notify('Paste a config string first.', 3)
+			end
 
 			local ok, err = self:ImportString(trimmed)
 			if ok then
