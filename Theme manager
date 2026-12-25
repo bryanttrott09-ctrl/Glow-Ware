@@ -1,8 +1,77 @@
 local httpService = game:GetService('HttpService')
+
+local B64_CHARS = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/'
+local B64_LOOKUP = {}
+for i = 1, #B64_CHARS do
+	B64_LOOKUP[B64_CHARS:sub(i, i)] = i - 1
+end
+
+local function base64Encode(input)
+	local out = {}
+	local len = #input
+	for i = 1, len, 3 do
+		local b1 = input:byte(i)
+		local b2 = (i + 1 <= len) and input:byte(i + 1) or 0
+		local b3 = (i + 2 <= len) and input:byte(i + 2) or 0
+
+		local n = b1 * 65536 + b2 * 256 + b3
+		local c1 = math.floor(n / 262144) % 64 + 1
+		local c2 = math.floor(n / 4096) % 64 + 1
+		local c3 = math.floor(n / 64) % 64 + 1
+		local c4 = n % 64 + 1
+
+		out[#out + 1] = B64_CHARS:sub(c1, c1)
+		out[#out + 1] = B64_CHARS:sub(c2, c2)
+		out[#out + 1] = (i + 1 <= len) and B64_CHARS:sub(c3, c3) or '='
+		out[#out + 1] = (i + 2 <= len) and B64_CHARS:sub(c4, c4) or '='
+	end
+	return table.concat(out)
+end
+
+local function base64Decode(input)
+	local cleaned = input:gsub('[^A-Za-z0-9+/=]', '')
+	if #cleaned == 0 or (#cleaned % 4) ~= 0 then
+		return nil, 'invalid base64 length'
+	end
+
+	local out = {}
+	for i = 1, #cleaned, 4 do
+		local s1 = cleaned:sub(i, i)
+		local s2 = cleaned:sub(i + 1, i + 1)
+		local s3 = cleaned:sub(i + 2, i + 2)
+		local s4 = cleaned:sub(i + 3, i + 3)
+
+		local v1 = B64_LOOKUP[s1]
+		local v2 = B64_LOOKUP[s2]
+		if not v1 or not v2 then
+			return nil, 'invalid base64 character'
+		end
+
+		local v3 = (s3 == '=') and 0 or B64_LOOKUP[s3]
+		local v4 = (s4 == '=') and 0 or B64_LOOKUP[s4]
+		if (s3 ~= '=' and not v3) or (s4 ~= '=' and not v4) then
+			return nil, 'invalid base64 padding'
+		end
+
+		local n = v1 * 262144 + v2 * 4096 + v3 * 64 + v4
+		local b1 = math.floor(n / 65536) % 256
+		local b2 = math.floor(n / 256) % 256
+		local b3 = n % 256
+
+		out[#out + 1] = string.char(b1)
+		if s3 ~= '=' then
+			out[#out + 1] = string.char(b2)
+		end
+		if s4 ~= '=' then
+			out[#out + 1] = string.char(b3)
+		end
+	end
+
+	return table.concat(out)
+end
+
 local ThemeManager = {} do
 	ThemeManager.Folder = 'LinoriaLibSettings'
-	-- if not isfolder(ThemeManager.Folder) then makefolder(ThemeManager.Folder) end
-
 	ThemeManager.Library = nil
 	ThemeManager.DefaultRiskColor = Color3.fromHex('ff4646')
 	ThemeManager.BuiltInThemes = {
@@ -29,28 +98,41 @@ local ThemeManager = {} do
 		return self.DefaultRiskColor
 	end
 
-	function ThemeManager:ApplyTheme(theme)
-		local customThemeData = self:GetCustomTheme(theme)
-		local data = customThemeData or self.BuiltInThemes[theme]
+	function ThemeManager:CollectScheme()
+		local scheme = {}
+		for _, field in next, THEME_FIELDS do
+			if Options and Options[field] and typeof(Options[field].Value) == 'Color3' then
+				scheme[field] = Options[field].Value:ToHex()
+			elseif self.Library and typeof(self.Library[field]) == 'Color3' then
+				scheme[field] = self.Library[field]:ToHex()
+			elseif field == 'RiskColor' then
+				scheme[field] = self.DefaultRiskColor:ToHex()
+			end
+		end
+		return scheme
+	end
 
-		if not data then return end
+	function ThemeManager:ApplySchemeTable(scheme)
+		if type(scheme) ~= 'table' then
+			return false, 'invalid theme format'
+		end
 
-		-- custom themes are just regular dictionaries instead of an array with { index, dictionary }
-		local scheme = customThemeData or data[2]
-		for idx, col in next, scheme do
-			if typeof(col) == 'string' then
-				local color = Color3.fromHex(col)
-				if self.Library then
-					self.Library[idx] = color
-				end
-
-				if Options and Options[idx] then
-					Options[idx]:SetValueRGB(color)
+		for _, field in next, THEME_FIELDS do
+			local hex = scheme[field]
+			if type(hex) == 'string' then
+				local ok, color = pcall(Color3.fromHex, hex:gsub('^#', ''))
+				if ok and typeof(color) == 'Color3' then
+					if self.Library then
+						self.Library[field] = color
+					end
+					if Options and Options[field] then
+						Options[field]:SetValueRGB(color)
+					end
 				end
 			end
 		end
 
-		if not scheme.RiskColor then
+		if type(scheme.RiskColor) ~= 'string' then
 			local fallbackRisk = self.DefaultRiskColor
 			if self.Library then
 				self.Library.RiskColor = fallbackRisk
@@ -61,10 +143,75 @@ local ThemeManager = {} do
 		end
 
 		self:ThemeUpdate()
+		return true
+	end
+
+	function ThemeManager:ExportThemeString()
+		local payload = {
+			name = (Options and Options.ThemeManager_CustomThemeName and Options.ThemeManager_CustomThemeName.Value) or 'Custom',
+			scheme = self:CollectScheme(),
+		}
+		local ok, encoded = pcall(httpService.JSONEncode, httpService, payload)
+		if not ok then
+			return nil, 'failed to encode theme'
+		end
+		return 'THM1:' .. base64Encode(encoded)
+	end
+
+	function ThemeManager:ImportThemeString(raw)
+		if type(raw) ~= 'string' then
+			return false, 'theme string must be text'
+		end
+
+		local trimmed = raw:match('^%s*(.-)%s*$')
+		if trimmed == '' then
+			return false, 'empty theme string'
+		end
+
+		local jsonText
+		if trimmed:sub(1, 5) == 'THM1:' then
+			local decodedB64, b64Err = base64Decode(trimmed:sub(6))
+			if not decodedB64 then
+				return false, 'base64 error: ' .. b64Err
+			end
+			jsonText = decodedB64
+		elseif trimmed:sub(1, 1) == '{' then
+			jsonText = trimmed
+		else
+			local decodedB64 = base64Decode(trimmed)
+			jsonText = decodedB64 or trimmed
+		end
+
+		local ok, decoded = pcall(httpService.JSONDecode, httpService, jsonText)
+		if not ok or type(decoded) ~= 'table' then
+			return false, 'failed to decode theme JSON'
+		end
+
+		local scheme = type(decoded.scheme) == 'table' and decoded.scheme or decoded
+		local applied, err = self:ApplySchemeTable(scheme)
+		if not applied then
+			return false, err
+		end
+
+		if type(decoded.name) == 'string' and decoded.name ~= '' and Options and Options.ThemeManager_CustomThemeName then
+			pcall(function()
+				Options.ThemeManager_CustomThemeName:SetValue(decoded.name)
+			end)
+		end
+
+		return true
+	end
+
+	function ThemeManager:ApplyTheme(theme)
+		local customThemeData = self:GetCustomTheme(theme)
+		local data = customThemeData or self.BuiltInThemes[theme]
+		if not data then return end
+
+		local scheme = customThemeData or data[2]
+		self:ApplySchemeTable(scheme)
 	end
 
 	function ThemeManager:ThemeUpdate()
-		-- This allows us to force apply themes without loading the themes tab :)
 		for _, field in next, THEME_FIELDS do
 			if Options and Options[field] then
 				if self.Library then
@@ -172,6 +319,69 @@ local ThemeManager = {} do
 			end
 		end)
 
+		groupbox:AddDivider()
+
+		local syncingTextbox = false
+		local lastAppliedString = nil
+
+		local themeInput = groupbox:AddInput('ThemeManager_ThemeString', {
+			Text = 'Paste theme',
+			Placeholder = 'Paste THM1:... or JSON here',
+			Finished = true,
+		})
+
+		local function applyThemeString(rawValue, force)
+			if syncingTextbox then return end
+			local trimmed = tostring(rawValue or ''):match('^%s*(.-)%s*$')
+			if trimmed == '' then return end
+			if not force and trimmed == lastAppliedString then return end
+
+			local ok, err = self:ImportThemeString(trimmed)
+			if ok then
+				lastAppliedString = trimmed
+				self.Library:Notify('Applied pasted theme!', 2.5)
+			else
+				self.Library:Notify('Invalid theme: ' .. tostring(err), 3)
+			end
+		end
+
+		groupbox:AddButton('Copy theme', function()
+			local exported, err = self:ExportThemeString()
+			if not exported then
+				return self.Library:Notify('Export failed: ' .. tostring(err), 3)
+			end
+
+			local copied = false
+			if typeof(setclipboard) == 'function' then
+				copied = pcall(setclipboard, exported)
+			elseif typeof(toclipboard) == 'function' then
+				copied = pcall(toclipboard, exported)
+			end
+
+			syncingTextbox = true
+			lastAppliedString = exported
+			if Options.ThemeManager_ThemeString then
+				Options.ThemeManager_ThemeString:SetValue(exported)
+			end
+			syncingTextbox = false
+
+			if copied then
+				self.Library:Notify('Copied theme string to clipboard!', 3)
+			else
+				self.Library:Notify('Clipboard unavailable; theme placed in textbox.', 4)
+			end
+		end)
+
+		if themeInput and themeInput.OnChanged then
+			themeInput:OnChanged(function(value)
+				applyThemeString(value, true)
+			end)
+		elseif Options.ThemeManager_ThemeString and Options.ThemeManager_ThemeString.OnChanged then
+			Options.ThemeManager_ThemeString:OnChanged(function(value)
+				applyThemeString(value, true)
+			end)
+		end
+
 		self:LoadDefault()
 
 		local function UpdateTheme()
@@ -184,14 +394,13 @@ local ThemeManager = {} do
 			end
 		end
 
-		-- Link SaveManager if already loaded/available
 		local saveMgr = (getgenv and getgenv().SaveManager) or SaveManager
 		if saveMgr then
-			if saveMgr.IgnoreThemeSettings and type(saveMgr.IgnoreThemeSettings) == 'function' then
+			if type(saveMgr.IgnoreThemeSettings) == 'function' then
 				pcall(saveMgr.IgnoreThemeSettings, saveMgr)
 			end
 			if type(saveMgr.SetIgnoreIndexes) == 'function' then
-				pcall(saveMgr.SetIgnoreIndexes, saveMgr, { 'RiskColor' })
+				pcall(saveMgr.SetIgnoreIndexes, saveMgr, { 'RiskColor', 'ThemeManager_ThemeString' })
 			end
 			if type(saveMgr.ApplyRiskColor) == 'function' then
 				pcall(saveMgr.ApplyRiskColor, saveMgr, self:GetRiskColor())
@@ -207,7 +416,6 @@ local ThemeManager = {} do
 
 		local data = readfile(path)
 		local success, decoded = pcall(httpService.JSONDecode, httpService, data)
-
 		if not success then
 			return nil
 		end
@@ -220,13 +428,7 @@ local ThemeManager = {} do
 			return self.Library:Notify('Invalid file name for theme (empty)', 3)
 		end
 
-		local theme = {}
-		for _, field in next, THEME_FIELDS do
-			if Options[field] then
-				theme[field] = Options[field].Value:ToHex()
-			end
-		end
-
+		local theme = self:CollectScheme()
 		writefile(self.Folder .. '/themes/' .. file .. '.json', httpService:JSONEncode(theme))
 	end
 
