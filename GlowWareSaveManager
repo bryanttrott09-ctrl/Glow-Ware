@@ -421,28 +421,41 @@ local SaveManager = {} do
 
 		local syncingTextbox = false
 		local lastAppliedString = nil
+		local applyToken = 0
 
-		section:AddInput('SaveManager_ConfigString', {
+		local configInput = section:AddInput('SaveManager_ConfigString', {
 			Text = 'Paste config',
 			Placeholder = 'Paste CFG1:... or JSON here',
 			Finished = false,
 		})
 
-		section:AddButton('Load config', function()
-			local raw = Options.SaveManager_ConfigString.Value
-			local trimmed = tostring(raw or ''):match('^%s*(.-)%s*$')
-			if trimmed == '' then
-				return self.Library:Notify('Paste a config string first.', 3)
-			end
+		local function tryAutoApply(rawValue, force)
+			if syncingTextbox then return end
 
-			local ok, err = self:ImportString(trimmed)
-			if ok then
-				lastAppliedString = trimmed
-				self.Library:Notify('Loaded pasted config!', 2.5)
-			else
-				self.Library:Notify('Invalid config: ' .. tostring(err), 3)
-			end
-		end)
+			local trimmed = tostring(rawValue or ''):match('^%s*(.-)%s*$')
+			if trimmed == '' then return end
+			if not force and trimmed == lastAppliedString then return end
+
+			applyToken += 1
+			local currentToken = applyToken
+
+			task.delay(0.08, function()
+				if currentToken ~= applyToken or syncingTextbox then return end
+
+				local latest = Options.SaveManager_ConfigString and Options.SaveManager_ConfigString.Value or trimmed
+				local latestTrimmed = tostring(latest or ''):match('^%s*(.-)%s*$')
+				if latestTrimmed == '' then return end
+				if not force and latestTrimmed == lastAppliedString then return end
+
+				local ok, err = self:ImportString(latestTrimmed)
+				if ok then
+					lastAppliedString = latestTrimmed
+					self.Library:Notify('Config applied!', 2.5)
+				else
+					self.Library:Notify('Invalid config: ' .. tostring(err), 3)
+				end
+			end)
+		end
 
 		section:AddButton('Copy config', function()
 			local exported, err = self:ExportString()
@@ -470,16 +483,18 @@ local SaveManager = {} do
 		end)
 
 		Options.SaveManager_ConfigString:OnChanged(function(value)
-			if syncingTextbox then return end
-			local trimmed = tostring(value or ''):match('^%s*(.-)%s*$')
-			if trimmed == '' or trimmed == lastAppliedString then return end
+			tryAutoApply(value, false)
+		end)
 
-			local ok, err = self:ImportString(trimmed)
-			if ok then
-				lastAppliedString = trimmed
-				self.Library:Notify('Applied pasted config!', 2.5)
-			else
-				self.Library:Notify('Invalid config: ' .. tostring(err), 3)
+		task.defer(function()
+			local box = configInput and (configInput.Instance or configInput.TextBox)
+			if typeof(box) == 'Instance' and box:IsA('TextBox') then
+				box:GetPropertyChangedSignal('Text'):Connect(function()
+					tryAutoApply(box.Text, false)
+				end)
+				box.FocusLost:Connect(function()
+					tryAutoApply(box.Text, true)
+				end)
 			end
 		end)
 
