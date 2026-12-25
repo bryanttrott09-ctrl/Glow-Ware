@@ -421,40 +421,27 @@ local SaveManager = {} do
 
 		local syncingTextbox = false
 		local lastAppliedString = nil
-		local applyToken = 0
 
 		local configInput = section:AddInput('SaveManager_ConfigString', {
 			Text = 'Paste config',
 			Placeholder = 'Paste CFG1:... or JSON here',
-			Finished = false,
+			Finished = true,
 		})
 
-		local function tryAutoApply(rawValue, force)
+		local function applyConfigString(rawValue, force)
 			if syncingTextbox then return end
 
 			local trimmed = tostring(rawValue or ''):match('^%s*(.-)%s*$')
 			if trimmed == '' then return end
 			if not force and trimmed == lastAppliedString then return end
 
-			applyToken += 1
-			local currentToken = applyToken
-
-			task.delay(0.08, function()
-				if currentToken ~= applyToken or syncingTextbox then return end
-
-				local latest = Options.SaveManager_ConfigString and Options.SaveManager_ConfigString.Value or trimmed
-				local latestTrimmed = tostring(latest or ''):match('^%s*(.-)%s*$')
-				if latestTrimmed == '' then return end
-				if not force and latestTrimmed == lastAppliedString then return end
-
-				local ok, err = self:ImportString(latestTrimmed)
-				if ok then
-					lastAppliedString = latestTrimmed
-					self.Library:Notify('Config applied!', 2.5)
-				else
-					self.Library:Notify('Invalid config: ' .. tostring(err), 3)
-				end
-			end)
+			local ok, err = self:ImportString(trimmed)
+			if ok then
+				lastAppliedString = trimmed
+				self.Library:Notify('Applied pasted config!', 2.5)
+			else
+				self.Library:Notify('Invalid config: ' .. tostring(err), 3)
+			end
 		end
 
 		section:AddButton('Copy config', function()
@@ -483,17 +470,16 @@ local SaveManager = {} do
 		end)
 
 		Options.SaveManager_ConfigString:OnChanged(function(value)
-			tryAutoApply(value, false)
+			applyConfigString(value, false)
 		end)
 
 		task.defer(function()
 			local box = configInput and (configInput.Instance or configInput.TextBox)
 			if typeof(box) == 'Instance' and box:IsA('TextBox') then
-				box:GetPropertyChangedSignal('Text'):Connect(function()
-					tryAutoApply(box.Text, false)
-				end)
-				box.FocusLost:Connect(function()
-					tryAutoApply(box.Text, true)
+				box.FocusLost:Connect(function(enterPressed)
+					if enterPressed then
+						applyConfigString(box.Text, true)
+					end
 				end)
 			end
 		end)
