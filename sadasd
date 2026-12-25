@@ -37,14 +37,14 @@ local Library = {
 	RegistryMap = {};
 	HudRegistry = {};
 
-	FontColor = Color3.fromRGB(238, 240, 244);
-	MutedTextColor = Color3.fromRGB(152, 157, 166);
-	MainColor = Color3.fromRGB(20, 20, 22);
-	BackgroundColor = Color3.fromRGB(14, 14, 16);
-	ElevatedColor = Color3.fromRGB(28, 29, 32);
-	AccentColor = Color3.fromRGB(113, 113, 113);
-	OutlineColor = Color3.fromRGB(62, 65, 72);
-	RiskColor = Color3.fromRGB(224, 96, 96);
+	FontColor = Color3.fromRGB(242, 244, 248);
+	MutedTextColor = Color3.fromRGB(156, 162, 172);
+	MainColor = Color3.fromRGB(19, 20, 22);
+	BackgroundColor = Color3.fromRGB(12, 13, 15);
+	ElevatedColor = Color3.fromRGB(28, 30, 34);
+	AccentColor = Color3.fromRGB(190, 196, 206);
+	OutlineColor = Color3.fromRGB(66, 70, 78);
+	RiskColor = Color3.fromRGB(232, 102, 102);
 
 	Black = Color3.new(0, 0, 0);
 	Font = Enum.Font.Code;
@@ -56,12 +56,15 @@ local Library = {
 	SnowParticles = {};
 	SnowEnabled = true;
 	BackdropEnabled = true;
-	BackdropTransparency = 0.42;
+	BackdropTransparency = 0.40;
 	WireframeDrag = true;
 	MenuOpen = false;
 	SnowDensity = 35;
 	NotifyOnError = true;
 	GameName = 'Rivals';
+
+	-- 0 = instant 1:1 raw lock; ~28-45 = silky high-FPS glide
+	CursorSmoothing = 36;
 
 	IsLoading = false;
 	BatchDepth = 0;
@@ -79,7 +82,7 @@ local ActiveTweens = setmetatable({}, { __mode = 'k' });
 
 local function GetTweenInfo(Time, Style, Direction)
 	local t = Time or 0.12;
-	local s = Style or Enum.EasingStyle.Quad;
+	local s = Style or Enum.EasingStyle.Quint;
 	local d = Direction or Enum.EasingDirection.Out;
 	local key = tostring(t) .. '_' .. tostring(s.Value) .. '_' .. tostring(d.Value);
 	local info = TweenInfoCache[key];
@@ -274,7 +277,7 @@ end;
 
 function Library:ApplyCorner(Inst, Radius)
 	return Library:Create('UICorner', {
-		CornerRadius = UDim.new(0, Radius or 3);
+		CornerRadius = UDim.new(0, Radius or 4);
 		Parent = Inst;
 	});
 end;
@@ -296,7 +299,7 @@ function Library:ApplyTextStroke(Inst)
 	Library:Create('UIStroke', {
 		Color = Color3.new(0, 0, 0);
 		Thickness = 1;
-		Transparency = 0.25;
+		Transparency = 0.22;
 		LineJoinMode = Enum.LineJoinMode.Miter;
 		Parent = Inst;
 	});
@@ -421,12 +424,12 @@ local function defaultFollowOutline(kit, target, layer, input, onBegin, onEnd, o
 	outline.Parent = layer;
 
 	local corner = Instance.new('UICorner');
-	corner.CornerRadius = UDim.new(0, 4);
+	corner.CornerRadius = UDim.new(0, 5);
 	corner.Parent = outline;
 
 	local stroke = Instance.new('UIStroke');
 	stroke.Color = Library.AccentColor;
-	stroke.Thickness = 1.25;
+	stroke.Thickness = 1.5;
 	stroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border;
 	stroke.Parent = outline;
 
@@ -588,7 +591,7 @@ Library.ResizeKit = Kit;
 function Library:UpdateColorsUsingRegistry()
 	Library.AccentColorDark = Library:GetDarkerColor(Library.AccentColor);
 	Kit.theme.colors.accent = Library.AccentColor;
-	local i = 0;
+	local frameDeadline = os.clock() + 0.008;
 	for _, Object in next, Library.Registry do
 		local inst = Object.Instance;
 		if inst and inst.Parent then
@@ -601,20 +604,20 @@ function Library:UpdateColorsUsingRegistry()
 				end;
 			end;
 		end;
-		i += 1;
-		if i % 160 == 0 then
+		if os.clock() >= frameDeadline then
 			RunService.Heartbeat:Wait();
+			frameDeadline = os.clock() + 0.008;
 		end;
 	end;
 end;
 
--- < CustomCursorGui: Crisp High-DPI Cursor (Same Arrow, Max Sharpness) >
+-- < CustomCursorGui: Smooth High-DPI 4K-Feel Cursor >
 local ARROW_ASSET = 'rbxassetid://4292970642';
 local CURSOR_HOTSPOT_OFFSET = Vector2.new(0, 0);
 
-local ARROW_SIZE = 17;
-local OUTLINE_SIZE = 19.5;
-local HALO_SIZE = 21;
+local ARROW_SIZE = 18;
+local OUTLINE_SIZE = 20.5;
+local HALO_SIZE = 23;
 
 local CursorGui = Instance.new('ScreenGui');
 CursorGui.Name = 'CustomCursorGui';
@@ -623,6 +626,10 @@ CursorGui.IgnoreGuiInset = true;
 CursorGui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling;
 CursorGui.DisplayOrder = 1000000;
 CursorGui.Parent = CoreGui;
+
+local CursorScale = Instance.new('UIScale');
+CursorScale.Scale = 1;
+CursorScale.Parent = CursorGui;
 
 local function getPointerLocation()
 	local loc = InputService:GetMouseLocation();
@@ -633,9 +640,9 @@ local function getPointerLocation()
 	return loc;
 end;
 
-local function applyCrispTextureProps(label)
+local function applySmoothTextureProps(label)
 	pcall(function()
-		label.ResampleMode = Enum.ResamplerMode.Pixelated;
+		label.ResampleMode = Enum.ResamplerMode.Smooth;
 	end);
 	label.ScaleType = Enum.ScaleType.Fit;
 end;
@@ -652,29 +659,23 @@ local function makeArrow(size, zIndex, color, transparency, name)
 	label.Size = UDim2.fromOffset(size, size);
 	label.ZIndex = zIndex;
 	label.Visible = false;
-	applyCrispTextureProps(label);
+	applySmoothTextureProps(label);
 	label.Parent = CursorGui;
 	return label;
 end;
 
-local CursorHalo = makeArrow(HALO_SIZE, 98, Color3.new(0, 0, 0), 0.72, 'CustomCursorHalo');
-local CursorOutline = makeArrow(OUTLINE_SIZE, 99, Color3.new(0, 0, 0), 0, 'CustomCursorOutline');
+local CursorHalo = makeArrow(HALO_SIZE, 98, Color3.new(0, 0, 0), 0.78, 'CustomCursorHalo');
+local CursorOutline = makeArrow(OUTLINE_SIZE, 99, Color3.new(0, 0, 0), 0.08, 'CustomCursorOutline');
 local CursorArrow = makeArrow(ARROW_SIZE, 100, Library.AccentColor, 0, 'CustomCursorArrow');
 Library:AddToRegistry(CursorArrow, { ImageColor3 = 'AccentColor'; });
 
 local cursorShowing = false;
 local previousIconEnabled = InputService.MouseIconEnabled;
-local lastCursorPos = Vector2.new(-99999, -99999);
+local smoothPos = Vector2.new(-99999, -99999);
+local initializedPos = false;
+local CURSOR_BIND_NAME = 'GlowWare_SmoothCursor';
 
-local function placeCursor(point)
-	local x = point.X + CURSOR_HOTSPOT_OFFSET.X;
-	local y = point.Y + CURSOR_HOTSPOT_OFFSET.Y;
-
-	if math.abs(x - lastCursorPos.X) < 0.05 and math.abs(y - lastCursorPos.Y) < 0.05 then
-		return;
-	end;
-	lastCursorPos = Vector2.new(x, y);
-
+local function applyCursorPositions(x, y)
 	CursorArrow.Position = UDim2.fromOffset(x + ARROW_SIZE * 0.5, y + ARROW_SIZE * 0.5);
 	CursorOutline.Position = UDim2.fromOffset(x + OUTLINE_SIZE * 0.5, y + OUTLINE_SIZE * 0.5);
 	CursorHalo.Position = UDim2.fromOffset(x + HALO_SIZE * 0.5, y + HALO_SIZE * 0.5);
@@ -686,13 +687,33 @@ local function forceSystemCursorHidden()
 	end;
 end;
 
-Library:GiveSignal(InputService:GetPropertyChangedSignal('MouseIconEnabled'):Connect(forceSystemCursorHidden));
-
-Library:GiveSignal(RenderStepped:Connect(function()
+local function stepCursor(dt)
 	if not cursorShowing or not Library.MenuOpen then return; end;
-	placeCursor(getPointerLocation());
+	local loc = getPointerLocation();
+	local targetX = loc.X + CURSOR_HOTSPOT_OFFSET.X;
+	local targetY = loc.Y + CURSOR_HOTSPOT_OFFSET.Y;
+
+	if not initializedPos then
+		smoothPos = Vector2.new(targetX, targetY);
+		initializedPos = true;
+	else
+		local rate = tonumber(Library.CursorSmoothing) or 0;
+		if rate <= 0 then
+			smoothPos = Vector2.new(targetX, targetY);
+		else
+			local alpha = 1 - math.exp(-rate * math.clamp(dt, 0, 0.05));
+			smoothPos = Vector2.new(
+				smoothPos.X + (targetX - smoothPos.X) * alpha,
+				smoothPos.Y + (targetY - smoothPos.Y) * alpha
+			);
+		end;
+	end;
+
+	applyCursorPositions(smoothPos.X, smoothPos.Y);
 	forceSystemCursorHidden();
-end));
+end;
+
+Library:GiveSignal(InputService:GetPropertyChangedSignal('MouseIconEnabled'):Connect(forceSystemCursorHidden));
 
 local function setCursorVisible(visible)
 	CursorHalo.Visible = visible;
@@ -706,13 +727,19 @@ local function showCustomCursor()
 		cursorShowing = true;
 		previousIconEnabled = InputService.MouseIconEnabled;
 		setCursorVisible(true);
+		pcall(function()
+			RunService:BindToRenderStep(CURSOR_BIND_NAME, Enum.RenderPriority.Last.Value, stepCursor);
+		end);
 	end;
-	lastCursorPos = Vector2.new(-99999, -99999);
-	placeCursor(getPointerLocation());
+	initializedPos = false;
+	stepCursor(1 / 60);
 	forceSystemCursorHidden();
 end;
 
 local function hideCustomCursor()
+	pcall(function()
+		RunService:UnbindFromRenderStep(CURSOR_BIND_NAME);
+	end);
 	if not cursorShowing then
 		if InputService.MouseIconEnabled ~= previousIconEnabled then
 			InputService.MouseIconEnabled = previousIconEnabled;
@@ -729,6 +756,7 @@ CursorGui.Destroying:Connect(hideCustomCursor);
 Library.Cursor = {
 	Show = function() if Library.MenuOpen then showCustomCursor(); end; end;
 	Hide = hideCustomCursor;
+	SetSmoothing = function(val) Library.CursorSmoothing = math.max(0, tonumber(val) or 0); end;
 	Gui = CursorGui;
 };
 
@@ -757,10 +785,10 @@ function Library:MakeWireframeDraggable(Target, Cutoff, IsWindow)
 					ZIndex = 100000;
 					Parent = Library.ScreenGui;
 				});
-				Library:ApplyCorner(Wireframe, 3);
+				Library:ApplyCorner(Wireframe, 4);
 				local Stroke = Library:Create('UIStroke', {
 					Color = Library.AccentColor;
-					Thickness = 1.25;
+					Thickness = 1.5;
 					ApplyStrokeMode = Enum.ApplyStrokeMode.Border;
 					Parent = Wireframe;
 				});
@@ -803,7 +831,7 @@ function Library:AddToolTip(InfoStr, HoverInstance)
 		Parent = Library.ScreenGui;
 		Visible = false;
 	});
-	Library:ApplyCorner(Tooltip, 3);
+	Library:ApplyCorner(Tooltip, 4);
 	Library:ApplyBorder(Tooltip, 'OutlineColor', 1, 0.25);
 
 	local AccentBar = Library:Create('Frame', {
@@ -836,7 +864,8 @@ function Library:AddToolTip(InfoStr, HoverInstance)
 	HoverInstance.MouseEnter:Connect(function()
 		if not Library.MenuOpen or Library:MouseIsOverOpenedFrame() then return; end;
 		IsHovering = true;
-		local clamped = ClampScreenPosition(Vector2.new(Mouse.X + 15, Mouse.Y + 12), Tooltip.AbsoluteSize);
+		local loc = getPointerLocation();
+		local clamped = ClampScreenPosition(Vector2.new(loc.X + 15, loc.Y + 12), Tooltip.AbsoluteSize);
 		Tooltip.Position = UDim2.fromOffset(clamped.X, clamped.Y);
 		Tooltip.Visible = true;
 		if not moveConn then
@@ -925,7 +954,7 @@ local function RefreshBackdropVisibility(FadeTime)
 		BackdropCloseConn = nil;
 	end;
 
-	local TargetTransparency = ShouldShow and math.clamp(tonumber(Library.BackdropTransparency) or 0.42, 0, 0.95) or 1;
+	local TargetTransparency = ShouldShow and math.clamp(tonumber(Library.BackdropTransparency) or 0.40, 0, 0.95) or 1;
 	if ShouldShow then BackdropDim.Visible = true; end;
 
 	if FadeTime and FadeTime > 0 then
@@ -956,7 +985,7 @@ function Library:SetBackdropEnabled(Enabled)
 end;
 
 function Library:SetBackdropTransparency(Value)
-	Library.BackdropTransparency = math.clamp(tonumber(Value) or 0.42, 0, 0.95);
+	Library.BackdropTransparency = math.clamp(tonumber(Value) or 0.40, 0, 0.95);
 	RefreshBackdropVisibility(0.12);
 end;
 
@@ -965,7 +994,7 @@ local function CreateSnowflake(RandomY)
 	local Depth = math.random() * 0.8 + 0.2;
 
 	local Flake = Library:Create('Frame', {
-		BackgroundColor3 = Color3.fromRGB(228, 232, 238);
+		BackgroundColor3 = Color3.fromRGB(232, 236, 242);
 		BackgroundTransparency = math.clamp(0.88 - (Depth * 0.52), 0.28, 0.82);
 		BorderSizePixel = 0;
 		Size = UDim2.fromOffset(SizePx, SizePx);
@@ -1100,7 +1129,7 @@ do
 			Parent = ToggleLabel;
 		});
 
-		Library:ApplyCorner(DisplayFrame, 2);
+		Library:ApplyCorner(DisplayFrame, 3);
 		Library:ApplyBorder(DisplayFrame, 'OutlineColor', 1, 0.35);
 		Library.ColorPickerFrames[DisplayFrame] = true;
 
@@ -1124,7 +1153,7 @@ do
 			Parent = ScreenGui;
 		});
 
-		Library:ApplyCorner(PickerFrameOuter, 3);
+		Library:ApplyCorner(PickerFrameOuter, 4);
 		Library.ColorPickerFrames[PickerFrameOuter] = true;
 
 		local function RepositionPicker()
@@ -1148,7 +1177,7 @@ do
 			Parent = PickerFrameOuter;
 		});
 
-		Library:ApplyCorner(PickerFrameInner, 3);
+		Library:ApplyCorner(PickerFrameInner, 4);
 		Library:ApplyBorder(PickerFrameInner, 'OutlineColor', 1, 0.25);
 
 		local Highlight = Library:Create('Frame', {
@@ -1181,6 +1210,7 @@ do
 			Size = UDim2.new(1, 0, 1, 0);
 			ZIndex = 18;
 			Image = 'rbxassetid://4155801252';
+			ResampleMode = Enum.ResamplerMode.Smooth;
 			Parent = SatVibMapInner;
 		});
 
@@ -1346,7 +1376,7 @@ do
 				Parent = ScreenGui;
 			});
 
-			Library:ApplyCorner(ContextMenu.Container, 3);
+			Library:ApplyCorner(ContextMenu.Container, 4);
 
 			ContextMenu.Inner = Library:Create('Frame', {
 				BackgroundColor3 = Library.BackgroundColor;
@@ -1662,7 +1692,7 @@ do
 			Parent = ToggleLabel;
 		});
 
-		Library:ApplyCorner(PickOuter, 2);
+		Library:ApplyCorner(PickOuter, 3);
 
 		local PickInner = Library:Create('Frame', {
 			BackgroundColor3 = Library.ElevatedColor;
@@ -1673,7 +1703,7 @@ do
 			Parent = PickOuter;
 		});
 
-		Library:ApplyCorner(PickInner, 2);
+		Library:ApplyCorner(PickInner, 3);
 		Library:ApplyBorder(PickInner, 'OutlineColor', 1, 0.35);
 		Library:AddToRegistry(PickInner, { BackgroundColor3 = 'ElevatedColor'; BorderColor3 = 'OutlineColor'; });
 
@@ -1695,7 +1725,7 @@ do
 			Parent = ScreenGui;
 		});
 
-		Library:ApplyCorner(ModeSelectOuter, 2);
+		Library:ApplyCorner(ModeSelectOuter, 3);
 
 		ToggleLabel:GetPropertyChangedSignal('AbsolutePosition'):Connect(function()
 			local Inset = GetGuiInsetOffset();
@@ -1732,7 +1762,7 @@ do
 			ZIndex = 106;
 			Parent = Library.KeybindContainer;
 		});
-		Library:ApplyCorner(EntryRow, 2);
+		Library:ApplyCorner(EntryRow, 3);
 		local RowStroke = Library:ApplyBorder(EntryRow, 'OutlineColor', 1, 0.55);
 		Library:AddToRegistry(EntryRow, { BackgroundColor3 = 'ElevatedColor'; }, true);
 
@@ -2041,7 +2071,7 @@ do
 				Size = UDim2.new(1, -4, 0, 24);
 				ZIndex = 5;
 			});
-			Library:ApplyCorner(Outer, 3);
+			Library:ApplyCorner(Outer, 4);
 
 			local Inner = Library:Create('Frame', {
 				BackgroundColor3 = Library.ElevatedColor;
@@ -2051,7 +2081,7 @@ do
 				ZIndex = 6;
 				Parent = Outer;
 			});
-			Library:ApplyCorner(Inner, 3);
+			Library:ApplyCorner(Inner, 4);
 			Library:ApplyBorder(Inner, 'OutlineColor', 1, 0.35);
 
 			local Label = Library:CreateLabel({
@@ -2210,7 +2240,7 @@ do
 			ZIndex = 5;
 			Parent = Container;
 		});
-		Library:ApplyCorner(TextBoxOuter, 3);
+		Library:ApplyCorner(TextBoxOuter, 4);
 
 		local TextBoxInner = Library:Create('Frame', {
 			BackgroundColor3 = Library.MainColor;
@@ -2221,7 +2251,7 @@ do
 			ZIndex = 6;
 			Parent = TextBoxOuter;
 		});
-		Library:ApplyCorner(TextBoxInner, 3);
+		Library:ApplyCorner(TextBoxInner, 4);
 		local InputStroke = Library:ApplyBorder(TextBoxInner, 'OutlineColor', 1, 0.35);
 		Library:AddToRegistry(TextBoxInner, { BackgroundColor3 = 'MainColor'; BorderColor3 = 'OutlineColor'; });
 
@@ -2369,7 +2399,7 @@ do
 			ZIndex = 5;
 			Parent = Container;
 		});
-		Library:ApplyCorner(ToggleOuter, 3);
+		Library:ApplyCorner(ToggleOuter, 4);
 		Library:AddToRegistry(ToggleOuter, { BorderColor3 = 'Black'; });
 
 		local ToggleInner = Library:Create('Frame', {
@@ -2380,7 +2410,7 @@ do
 			ZIndex = 6;
 			Parent = ToggleOuter;
 		});
-		Library:ApplyCorner(ToggleInner, 3);
+		Library:ApplyCorner(ToggleInner, 4);
 		local ToggleStroke = Library:ApplyBorder(ToggleInner, 'OutlineColor', 1, 0.35);
 		Library:AddToRegistry(ToggleInner, { BackgroundColor3 = 'ElevatedColor'; BorderColor3 = 'OutlineColor'; });
 
@@ -2546,7 +2576,7 @@ do
 			ZIndex = 5;
 			Parent = Container;
 		});
-		Library:ApplyCorner(SliderOuter, 3);
+		Library:ApplyCorner(SliderOuter, 4);
 		Library:AddToRegistry(SliderOuter, { BorderColor3 = 'Black'; });
 
 		local SliderInner = Library:Create('Frame', {
@@ -2558,7 +2588,7 @@ do
 			ZIndex = 6;
 			Parent = SliderOuter;
 		});
-		Library:ApplyCorner(SliderInner, 3);
+		Library:ApplyCorner(SliderInner, 4);
 		local SliderStroke = Library:ApplyBorder(SliderInner, 'OutlineColor', 1, 0.35);
 		Library:AddToRegistry(SliderInner, { BackgroundColor3 = 'MainColor'; BorderColor3 = 'OutlineColor'; });
 
@@ -2569,7 +2599,7 @@ do
 			ZIndex = 7;
 			Parent = SliderInner;
 		});
-		Library:ApplyCorner(Fill, 3);
+		Library:ApplyCorner(Fill, 4);
 		Library:AddToRegistry(Fill, { BackgroundColor3 = 'AccentColor'; BorderColor3 = 'AccentColorDark'; });
 
 		local HideBorderRight = Library:Create('Frame', {
@@ -2737,7 +2767,7 @@ do
 			ZIndex = 5;
 			Parent = Container;
 		});
-		Library:ApplyCorner(SliderOuter, 3);
+		Library:ApplyCorner(SliderOuter, 4);
 		Library:AddToRegistry(SliderOuter, { BorderColor3 = 'Black'; });
 
 		local SliderInner = Library:Create('Frame', {
@@ -2749,7 +2779,7 @@ do
 			ZIndex = 6;
 			Parent = SliderOuter;
 		});
-		Library:ApplyCorner(SliderInner, 3);
+		Library:ApplyCorner(SliderInner, 4);
 		local SliderStroke = Library:ApplyBorder(SliderInner, 'OutlineColor', 1, 0.35);
 		Library:AddToRegistry(SliderInner, { BackgroundColor3 = 'MainColor'; BorderColor3 = 'OutlineColor'; });
 
@@ -2761,7 +2791,7 @@ do
 			ZIndex = 7;
 			Parent = SliderInner;
 		});
-		Library:ApplyCorner(RangeFill, 2);
+		Library:ApplyCorner(RangeFill, 3);
 		Library:AddToRegistry(RangeFill, { BackgroundColor3 = 'AccentColor'; });
 
 		local MinGrip = Library:Create('Frame', {
@@ -2943,7 +2973,7 @@ do
 			ZIndex = 5;
 			Parent = Container;
 		});
-		Library:ApplyCorner(DropdownOuter, 3);
+		Library:ApplyCorner(DropdownOuter, 4);
 		Library:AddToRegistry(DropdownOuter, { BorderColor3 = 'Black'; });
 
 		local DropdownInner = Library:Create('Frame', {
@@ -2954,7 +2984,7 @@ do
 			ZIndex = 6;
 			Parent = DropdownOuter;
 		});
-		Library:ApplyCorner(DropdownInner, 3);
+		Library:ApplyCorner(DropdownInner, 4);
 		local DropdownStroke = Library:ApplyBorder(DropdownInner, 'OutlineColor', 1, 0.35);
 		Library:AddToRegistry(DropdownInner, { BackgroundColor3 = 'ElevatedColor'; BorderColor3 = 'OutlineColor'; });
 
@@ -2965,6 +2995,7 @@ do
 			Size = UDim2.new(0, 12, 0, 12);
 			Image = 'http://www.roblox.com/asset/?id=6282522798';
 			ImageColor3 = Library.FontColor;
+			ResampleMode = Enum.ResamplerMode.Smooth;
 			ZIndex = 8;
 			Parent = DropdownInner;
 		});
@@ -3005,7 +3036,7 @@ do
 			Visible = false;
 			Parent = ScreenGui;
 		});
-		Library:ApplyCorner(ListOuter, 3);
+		Library:ApplyCorner(ListOuter, 4);
 
 		local ListInner = Library:Create('Frame', {
 			BackgroundColor3 = Library.MainColor;
@@ -3367,7 +3398,7 @@ do
 		Visible = false;
 		Parent = ScreenGui;
 	});
-	Library:ApplyCorner(WatermarkOuter, 3);
+	Library:ApplyCorner(WatermarkOuter, 4);
 
 	local WatermarkInner = Library:Create('Frame', {
 		BackgroundColor3 = Library.MainColor;
@@ -3377,7 +3408,7 @@ do
 		ZIndex = 201;
 		Parent = WatermarkOuter;
 	});
-	Library:ApplyCorner(WatermarkInner, 3);
+	Library:ApplyCorner(WatermarkInner, 4);
 	Library:AddToRegistry(WatermarkInner, { BorderColor3 = 'AccentColor'; });
 
 	local InnerFrame = Library:Create('Frame', {
@@ -3430,7 +3461,7 @@ do
 		ZIndex = 100;
 		Parent = ScreenGui;
 	});
-	Library:ApplyCorner(KeybindOuter, 4);
+	Library:ApplyCorner(KeybindOuter, 5);
 
 	local KeybindInner = Library:Create('Frame', {
 		BackgroundColor3 = Library.MainColor;
@@ -3441,7 +3472,7 @@ do
 		ZIndex = 101;
 		Parent = KeybindOuter;
 	});
-	Library:ApplyCorner(KeybindInner, 4);
+	Library:ApplyCorner(KeybindInner, 5);
 	Library:ApplyBorder(KeybindInner, 'OutlineColor', 1, 0.35);
 	Library:AddToRegistry(KeybindInner, { BackgroundColor3 = 'MainColor'; BorderColor3 = 'OutlineColor'; }, true);
 
@@ -3494,7 +3525,7 @@ do
 		ZIndex = 104;
 		Parent = HeaderBar;
 	});
-	Library:ApplyCorner(BadgeOuter, 2);
+	Library:ApplyCorner(BadgeOuter, 3);
 	Library:ApplyBorder(BadgeOuter, 'OutlineColor', 1, 0.45);
 	Library:AddToRegistry(BadgeOuter, { BackgroundColor3 = 'ElevatedColor'; }, true);
 
@@ -3563,7 +3594,7 @@ function Library:Notify(Text, Time)
 		ZIndex = 100;
 		Parent = Library.NotificationArea;
 	});
-	Library:ApplyCorner(NotifyOuter, 3);
+	Library:ApplyCorner(NotifyOuter, 4);
 
 	local NotifyInner = Library:Create('Frame', {
 		BackgroundColor3 = Library.MainColor;
@@ -3573,7 +3604,7 @@ function Library:Notify(Text, Time)
 		ZIndex = 101;
 		Parent = NotifyOuter;
 	});
-	Library:ApplyCorner(NotifyInner, 3);
+	Library:ApplyCorner(NotifyInner, 4);
 	Library:AddToRegistry(NotifyInner, { BackgroundColor3 = 'MainColor'; BorderColor3 = 'OutlineColor'; }, true);
 
 	local InnerFrame = Library:Create('Frame', {
@@ -3623,13 +3654,13 @@ function Library:Notify(Text, Time)
 	});
 	Library:AddToRegistry(LeftColor, { BackgroundColor3 = 'AccentColor'; }, true);
 
-	local tweenInfo = GetTweenInfo(0.35, Enum.EasingStyle.Quad, Enum.EasingDirection.Out);
+	local tweenInfo = GetTweenInfo(0.32, Enum.EasingStyle.Quint, Enum.EasingDirection.Out);
 	ResizeSuite.tweenNotificationSize(TweenService, NotifyOuter, Vector2.new(XSize, YSize), YSize, true, tweenInfo);
 
 	task.delay(Time or 5, function()
 		if not NotifyOuter or not NotifyOuter.Parent then return; end;
 		ResizeSuite.tweenNotificationSize(TweenService, NotifyOuter, Vector2.new(XSize, YSize), YSize, false, tweenInfo);
-		task.wait(0.35);
+		task.wait(0.32);
 		if NotifyOuter and NotifyOuter.Parent then NotifyOuter:Destroy(); end;
 	end);
 end;
@@ -3663,7 +3694,7 @@ function Library:CreateWindow(...)
 		ZIndex = 2;
 		Parent = ScreenGui;
 	});
-	Library:ApplyCorner(Outer, 4);
+	Library:ApplyCorner(Outer, 5);
 	Library:MakeWireframeDraggable(Outer, 30, true);
 
 	local WindowRoot = Library:Create('Frame', { Name = 'WindowRoot'; BackgroundTransparency = 1; BorderSizePixel = 0; Size = UDim2.fromScale(1, 1); Parent = Outer; });
@@ -3681,7 +3712,7 @@ function Library:CreateWindow(...)
 		ZIndex = 2;
 		Parent = WindowRoot;
 	});
-	Library:ApplyCorner(Inner, 4);
+	Library:ApplyCorner(Inner, 5);
 	Library:ApplyBorder(Inner, 'OutlineColor', 1, 0.35);
 	Library:AddToRegistry(Inner, { BackgroundColor3 = 'MainColor'; BorderColor3 = 'AccentColor'; });
 
@@ -3720,7 +3751,7 @@ function Library:CreateWindow(...)
 	Window:SetGameName();
 
 	local MainSectionOuter = Library:Create('Frame', { BackgroundColor3 = Library.BackgroundColor; BorderColor3 = Library.OutlineColor; Position = UDim2.new(0, 8, 0, 28); Size = UDim2.new(1, -16, 1, -36); ZIndex = 2; Parent = Inner; });
-	Library:ApplyCorner(MainSectionOuter, 3);
+	Library:ApplyCorner(MainSectionOuter, 4);
 	Library:ApplyBorder(MainSectionOuter, 'OutlineColor', 1, 0.35);
 	Library:AddToRegistry(MainSectionOuter, { BackgroundColor3 = 'BackgroundColor'; BorderColor3 = 'OutlineColor'; });
 
@@ -3740,7 +3771,7 @@ function Library:CreateWindow(...)
 	end);
 
 	local TabContainer = Library:Create('Frame', { BackgroundColor3 = Library.MainColor; BorderColor3 = Library.OutlineColor; Position = UDim2.new(0, 8, 0, 32); Size = UDim2.new(1, -16, 1, -40); ZIndex = 3; Parent = MainSectionInner; });
-	Library:ApplyCorner(TabContainer, 3);
+	Library:ApplyCorner(TabContainer, 4);
 	Library:ApplyBorder(TabContainer, 'OutlineColor', 1, 0.35);
 	Library:AddToRegistry(TabContainer, { BackgroundColor3 = 'MainColor'; BorderColor3 = 'OutlineColor'; });
 
@@ -3755,7 +3786,7 @@ function Library:CreateWindow(...)
 		local TabButtonWidth = Library:GetTextBounds(Name, Library.Font, 15);
 
 		local TabButton = Library:Create('Frame', { BackgroundColor3 = Library.BackgroundColor; BorderColor3 = Library.OutlineColor; Size = UDim2.new(0, TabButtonWidth + 18, 1, -2); ZIndex = 2; Parent = TabArea; });
-		Library:ApplyCorner(TabButton, 3);
+		Library:ApplyCorner(TabButton, 4);
 		Library:ApplyBorder(TabButton, 'OutlineColor', 1, 0.35);
 		Library:AddToRegistry(TabButton, { BackgroundColor3 = 'BackgroundColor'; BorderColor3 = 'OutlineColor'; });
 
@@ -3805,7 +3836,7 @@ function Library:CreateWindow(...)
 		function Tab:AddGroupbox(Info)
 			local Groupbox = {};
 			local BoxOuter = Library:Create('Frame', { BackgroundColor3 = Library.BackgroundColor; BorderColor3 = Library.OutlineColor; BorderMode = Enum.BorderMode.Inset; Size = UDim2.new(1, 0, 0, 120); ZIndex = 3; Parent = Info.Side == 1 and LeftSide or RightSide; });
-			Library:ApplyCorner(BoxOuter, 3);
+			Library:ApplyCorner(BoxOuter, 4);
 			Library:ApplyBorder(BoxOuter, 'OutlineColor', 1, 0.35);
 			Library:AddToRegistry(BoxOuter, { BackgroundColor3 = 'BackgroundColor'; BorderColor3 = 'OutlineColor'; });
 
@@ -3846,7 +3877,7 @@ function Library:CreateWindow(...)
 		function Tab:AddTabbox(Info)
 			local Tabbox = { Tabs = {}; };
 			local BoxOuter = Library:Create('Frame', { BackgroundColor3 = Library.BackgroundColor; BorderColor3 = Library.OutlineColor; BorderMode = Enum.BorderMode.Inset; Size = UDim2.new(1, 0, 0, 0); ZIndex = 3; Parent = Info.Side == 1 and LeftSide or RightSide; });
-			Library:ApplyCorner(BoxOuter, 3);
+			Library:ApplyCorner(BoxOuter, 4);
 			Library:ApplyBorder(BoxOuter, 'OutlineColor', 1, 0.35);
 			Library:AddToRegistry(BoxOuter, { BackgroundColor3 = 'BackgroundColor'; BorderColor3 = 'OutlineColor'; });
 
@@ -4156,13 +4187,13 @@ local ThemeManager = {
 	Folder = 'GlowWare/Themes';
 	BuiltInThemes = {
 		BlackLightGray = {
-			FontColor = Color3.fromRGB(238, 240, 244),
-			MutedTextColor = Color3.fromRGB(152, 157, 166),
-			MainColor = Color3.fromRGB(20, 20, 22),
-			BackgroundColor = Color3.fromRGB(14, 14, 16),
-			ElevatedColor = Color3.fromRGB(28, 29, 32),
+			FontColor = Color3.fromRGB(242, 244, 248),
+			MutedTextColor = Color3.fromRGB(156, 162, 172),
+			MainColor = Color3.fromRGB(19, 20, 22),
+			BackgroundColor = Color3.fromRGB(12, 13, 15),
+			ElevatedColor = Color3.fromRGB(28, 30, 34),
 			AccentColor = Color3.fromRGB(190, 196, 206),
-			OutlineColor = Color3.fromRGB(62, 65, 72),
+			OutlineColor = Color3.fromRGB(66, 70, 78),
 		},
 		Slate = {
 			FontColor = Color3.fromRGB(238, 240, 244),
