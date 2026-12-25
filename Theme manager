@@ -1,4 +1,7 @@
 local httpService = game:GetService('HttpService')
+local lighting = game:GetService('Lighting')
+local coreGui = game:GetService('CoreGui')
+local players = game:GetService('Players')
 
 local B64_CHARS = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/'
 local B64_LOOKUP = {}
@@ -76,6 +79,15 @@ local ThemeManager = {} do
 	ThemeManager.DefaultRiskColor = Color3.fromHex('ff4646')
 	ThemeManager.RiskListeners = {}
 	ThemeManager.RiskConfirmTargets = setmetatable({}, { __mode = 'k' })
+	ThemeManager.BackgroundSettings = {
+		Color = Color3.fromRGB(0, 0, 0),
+		Transparency = 0.7,
+		Blur = 15,
+		Contrast = 0,
+		Saturation = 0,
+		Brightness = 0,
+		Enabled = true,
+	}
 	ThemeManager.BuiltInThemes = {
 		['Default'] 		= { 1, httpService:JSONDecode('{"FontColor":"ffffff","MainColor":"181818","AccentColor":"717171","BackgroundColor":"141414","OutlineColor":"1f1f1f","RiskColor":"ff4646"}') },
 		['Primordial'] 		= { 1, httpService:JSONDecode('{"FontColor":"ffffff","MainColor":"181818","AccentColor":"d7a6b0","BackgroundColor":"1f1f1f","OutlineColor":"2a2a2a","RiskColor":"ff4d6d"}') },
@@ -91,6 +103,163 @@ local ThemeManager = {} do
 	local THEME_FIELDS = { 'FontColor', 'MainColor', 'AccentColor', 'BackgroundColor', 'OutlineColor', 'RiskColor' }
 	local applyingScheme = false
 	local updateScheduled = false
+
+	local bgGui = nil
+	local bgFrame = nil
+	local bgBlur = nil
+	local bgColorCorrection = nil
+	local uiOpenWatcherStarted = false
+
+	local function getGuiParent()
+		if gethui then
+			local ok, hui = pcall(gethui)
+			if ok and hui then return hui end
+		end
+		local ok, cg = pcall(function() return coreGui end)
+		if ok and cg then
+			local testOk = pcall(function()
+				local _ = cg.Name
+			end)
+			if testOk then return cg end
+		end
+		local lp = players.LocalPlayer
+		return lp and lp:FindFirstChildOfClass('PlayerGui')
+	end
+
+	local function isLibraryOpen(lib)
+		if not lib then return false end
+		if type(lib.IsOpen) == 'boolean' then return lib.IsOpen end
+		if type(lib.Open) == 'boolean' then return lib.Open end
+		if type(lib.Toggled) == 'boolean' then return lib.Toggled end
+
+		local screenGui = lib.ScreenGui or (typeof(lib.Container) == 'Instance' and lib.Container:FindFirstAncestorOfClass('ScreenGui'))
+		if typeof(screenGui) == 'Instance' then
+			if not screenGui.Enabled then return false end
+			local mainFrame = lib.MainFrame or screenGui:FindFirstChild('MainFrame') or screenGui:FindFirstChild('Root')
+			if typeof(mainFrame) == 'Instance' and mainFrame:IsA('GuiObject') then
+				return mainFrame.Visible
+			end
+			return true
+		end
+
+		return true
+	end
+
+	local function ensureBackgroundInstances()
+		if bgFrame and bgFrame.Parent and bgBlur and bgBlur.Parent and bgColorCorrection and bgColorCorrection.Parent then
+			return
+		end
+
+		local parent = getGuiParent()
+		if not parent then return end
+
+		if not bgGui or not bgGui.Parent then
+			bgGui = Instance.new('ScreenGui')
+			bgGui.Name = 'GlowWare_ThemeBackground'
+			bgGui.ResetOnSpawn = false
+			bgGui.IgnoreGuiInset = true
+			bgGui.DisplayOrder = -10
+			bgGui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
+			bgGui.Enabled = false
+			bgGui.Parent = parent
+		end
+
+		if not bgFrame or not bgFrame.Parent then
+			bgFrame = Instance.new('Frame')
+			bgFrame.Name = 'Overlay'
+			bgFrame.Size = UDim2.fromScale(1, 1)
+			bgFrame.Position = UDim2.fromScale(0, 0)
+			bgFrame.BorderSizePixel = 0
+			bgFrame.BackgroundColor3 = ThemeManager.BackgroundSettings.Color
+			bgFrame.BackgroundTransparency = ThemeManager.BackgroundSettings.Transparency
+			bgFrame.Visible = false
+			bgFrame.Parent = bgGui
+		end
+
+		if not bgBlur or not bgBlur.Parent then
+			bgBlur = lighting:FindFirstChild('GlowWare_ThemeBlur') or Instance.new('BlurEffect')
+			bgBlur.Name = 'GlowWare_ThemeBlur'
+			bgBlur.Size = ThemeManager.BackgroundSettings.Blur
+			bgBlur.Enabled = false
+			bgBlur.Parent = lighting
+		end
+
+		if not bgColorCorrection or not bgColorCorrection.Parent then
+			bgColorCorrection = lighting:FindFirstChild('GlowWare_ThemeCC') or Instance.new('ColorCorrectionEffect')
+			bgColorCorrection.Name = 'GlowWare_ThemeCC'
+			bgColorCorrection.Enabled = false
+			bgColorCorrection.Parent = lighting
+		end
+	end
+
+	function ThemeManager:SetBackgroundVisible(visible)
+		ensureBackgroundInstances()
+		local show = (visible and self.BackgroundSettings.Enabled) and true or false
+
+		if bgGui then
+			bgGui.Enabled = show
+		end
+		if bgFrame then
+			bgFrame.Visible = show
+		end
+		if bgBlur then
+			bgBlur.Enabled = show and (self.BackgroundSettings.Blur > 0)
+		end
+		if bgColorCorrection then
+			bgColorCorrection.Enabled = show
+		end
+	end
+
+	function ThemeManager:ApplyBackgroundSettings()
+		ensureBackgroundInstances()
+		local s = self.BackgroundSettings
+
+		if bgFrame then
+			bgFrame.BackgroundColor3 = s.Color
+			bgFrame.BackgroundTransparency = math.clamp(s.Transparency, 0, 1)
+		end
+		if bgBlur then
+			bgBlur.Size = math.clamp(s.Blur, 0, 56)
+		end
+		if bgColorCorrection then
+			-- Map screenshot ranges (Contrast 0..10, Saturation 0..10, Brightness 0..1)
+			bgColorCorrection.Contrast = math.clamp((s.Contrast - 5) / 5, -1, 1)
+			bgColorCorrection.Saturation = math.clamp((s.Saturation - 5) / 5, -1, 1)
+			bgColorCorrection.Brightness = math.clamp(s.Brightness, -1, 1)
+		end
+
+		self:SetBackgroundVisible(isLibraryOpen(self.Library))
+	end
+
+	function ThemeManager:StartUiOpenWatcher()
+		if uiOpenWatcherStarted then return end
+		uiOpenWatcherStarted = true
+
+		task.spawn(function()
+			local lastState = nil
+			while true do
+				local lib = self.Library
+				if lib and lib.Unloaded then
+					self:DestroyBackground()
+					break
+				end
+
+				local open = isLibraryOpen(lib)
+				if open ~= lastState then
+					lastState = open
+					self:SetBackgroundVisible(open)
+				end
+				task.wait(0.05)
+			end
+		end)
+	end
+
+	function ThemeManager:DestroyBackground()
+		if bgGui then bgGui:Destroy(); bgGui = nil end
+		bgFrame = nil
+		if bgBlur then bgBlur:Destroy(); bgBlur = nil end
+		if bgColorCorrection then bgColorCorrection:Destroy(); bgColorCorrection = nil end
+	end
 
 	local function resolveTextObjects(target, defaultText)
 		local found = {}
@@ -455,6 +624,59 @@ local ThemeManager = {} do
 		writefile(self.Folder .. '/themes/default.txt', theme)
 	end
 
+	function ThemeManager:CreateBackgroundManager(groupbox)
+		local s = self.BackgroundSettings
+
+		groupbox:AddLabel('Background Color'):AddColorPicker('BG_Color', { Default = s.Color })
+		groupbox:AddSlider('BG_Transparency', { Text = 'Transparency', Default = s.Transparency, Min = 0, Max = 1, Rounding = 1 })
+		groupbox:AddSlider('BG_Blur', { Text = 'Blur', Default = s.Blur, Min = 0, Max = 50, Rounding = 0 })
+		groupbox:AddSlider('BG_Contrast', { Text = 'Contrast', Default = s.Contrast, Min = 0, Max = 10, Rounding = 0 })
+		groupbox:AddSlider('BG_Saturation', { Text = 'Saturation', Default = s.Saturation, Min = 0, Max = 10, Rounding = 0 })
+		groupbox:AddSlider('BG_Brightness', { Text = 'Brightness', Default = s.Brightness, Min = 0, Max = 1, Rounding = 2 })
+
+		if Options.BG_Color then
+			Options.BG_Color:OnChanged(function(val)
+				if typeof(val) == 'Color3' then
+					s.Color = val
+					self:ApplyBackgroundSettings()
+				end
+			end)
+		end
+		if Options.BG_Transparency then
+			Options.BG_Transparency:OnChanged(function(val)
+				s.Transparency = tonumber(val) or 0.7
+				self:ApplyBackgroundSettings()
+			end)
+		end
+		if Options.BG_Blur then
+			Options.BG_Blur:OnChanged(function(val)
+				s.Blur = tonumber(val) or 0
+				self:ApplyBackgroundSettings()
+			end)
+		end
+		if Options.BG_Contrast then
+			Options.BG_Contrast:OnChanged(function(val)
+				s.Contrast = tonumber(val) or 0
+				self:ApplyBackgroundSettings()
+			end)
+		end
+		if Options.BG_Saturation then
+			Options.BG_Saturation:OnChanged(function(val)
+				s.Saturation = tonumber(val) or 0
+				self:ApplyBackgroundSettings()
+			end)
+		end
+		if Options.BG_Brightness then
+			Options.BG_Brightness:OnChanged(function(val)
+				s.Brightness = tonumber(val) or 0
+				self:ApplyBackgroundSettings()
+			end)
+		end
+
+		self:ApplyBackgroundSettings()
+		self:StartUiOpenWatcher()
+	end
+
 	function ThemeManager:CreateThemeManager(groupbox)
 		local initialRisk = (self.Library and self.Library.RiskColor) or self.DefaultRiskColor
 
@@ -651,6 +873,7 @@ local ThemeManager = {} do
 		if self.Library and not self.Library.RiskColor then
 			self.Library.RiskColor = self.DefaultRiskColor
 		end
+		self:StartUiOpenWatcher()
 	end
 
 	function ThemeManager:BuildFolderTree()
@@ -682,18 +905,30 @@ local ThemeManager = {} do
 		return tab:AddLeftGroupbox('Themes')
 	end
 
-	function ThemeManager:ApplyToTab(tab)
+	function ThemeManager:CreateBackgroundGroupBox(tab)
+		assert(self.Library, 'Must set ThemeManager.Library first!')
+		return tab:AddRightGroupbox('Background')
+	end
+
+	function ThemeManager:ApplyToTab(tab, backgroundGroupbox)
 		assert(self.Library, 'Must set ThemeManager.Library first!')
 		local groupbox = self:CreateGroupBox(tab)
 		self:CreateThemeManager(groupbox)
+
+		local bgGroup = backgroundGroupbox or self:CreateBackgroundGroupBox(tab)
+		self:CreateBackgroundManager(bgGroup)
 	end
 
-	function ThemeManager:ApplyToGroupbox(groupbox)
+	function ThemeManager:ApplyToGroupbox(groupbox, backgroundGroupbox)
 		assert(self.Library, 'Must set ThemeManager.Library first!')
 		self:CreateThemeManager(groupbox)
+
+		if backgroundGroupbox then
+			self:CreateBackgroundManager(backgroundGroupbox)
+		end
 	end
 
-	function ThemeManager:Use(library, folder, target, saveManager)
+	function ThemeManager:Use(library, folder, target, saveManager, backgroundTarget)
 		if library then
 			self:SetLibrary(library)
 		end
@@ -702,9 +937,9 @@ local ThemeManager = {} do
 		end
 		if target then
 			if type(target) == 'table' and type(target.AddLeftGroupbox) == 'function' then
-				self:ApplyToTab(target)
+				self:ApplyToTab(target, backgroundTarget)
 			else
-				self:ApplyToGroupbox(target)
+				self:ApplyToGroupbox(target, backgroundTarget)
 			end
 		end
 		self:AttachSaveManager(saveManager)
