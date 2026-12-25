@@ -1,6 +1,7 @@
 --!native
 --!optimize 2
--- Glow-Ware UI Library (Slate Graphite + Snowfall + Exact ResizeSuite + CustomCursorGui Arrow + Fixed Dropdowns + Hover-Guarded Toggles + Rivals Label + Animated Controls + Zero-Lag Toggle)
+-- Glow-Ware UI Library (Slate Graphite + Snowfall + Exact ResizeSuite + CustomCursorGui Arrow + Fixed Dropdowns + Hover-Guarded Toggles + Rivals Label + Animated Controls + Zero-Lag Toggle + Isolated SaveManager/ThemeManager)
+local HttpService = game:GetService('HttpService');
 local InputService = game:GetService('UserInputService');
 local TextService = game:GetService('TextService');
 local GuiService = game:GetService('GuiService');
@@ -62,6 +63,13 @@ local Library = {
 	NotifyOnError = true;
 	GameName = 'Rivals';
 
+	IsLoading = false;
+	BatchDepth = 0;
+	PendingDepUpdate = false;
+	PendingResizeNotify = false;
+	PendingSave = false;
+	SaveDebounceSeconds = 0.35;
+
 	Signals = {};
 	ScreenGui = ScreenGui;
 };
@@ -87,6 +95,12 @@ local BackdropCloseInfo = TweenInfo.new(0.10, Enum.EasingStyle.Quad, Enum.Easing
 
 local function Tween(InstanceObj, Time, Goals, Style, Direction)
 	if not InstanceObj or not InstanceObj.Parent then return nil; end;
+	if Library.IsLoading and (Time or 0) <= 0.18 then
+		for prop, val in next, Goals do
+			pcall(function() InstanceObj[prop] = val; end);
+		end;
+		return nil;
+	end;
 	local prev = ActiveTweens[InstanceObj];
 	if prev then
 		prev:Cancel();
@@ -216,10 +230,38 @@ function Library:SafeCallback(f, ...)
 	end;
 end;
 
-function Library:AttemptSave()
-	if Library.SaveManager then
-		Library.SaveManager:Save();
+function Library:BeginBatch()
+	Library.BatchDepth += 1;
+end;
+
+function Library:EndBatch()
+	if Library.BatchDepth > 0 then
+		Library.BatchDepth -= 1;
 	end;
+	if Library.BatchDepth == 0 then
+		if Library.PendingDepUpdate then
+			Library.PendingDepUpdate = false;
+			Library:UpdateDependencyBoxes();
+		end;
+		if Library.PendingResizeNotify then
+			Library.PendingResizeNotify = false;
+			Library:NotifyResize();
+		end;
+	end;
+end;
+
+function Library:AttemptSave()
+	if Library.IsLoading or Library.BatchDepth > 0 then return; end;
+	if not Library.SaveManager or not Library.SaveManager.AutoSave then return; end;
+	if Library.PendingSave then return; end;
+	Library.PendingSave = true;
+	task.delay(Library.SaveDebounceSeconds, function()
+		Library.PendingSave = false;
+		if Library.IsLoading or Library.BatchDepth > 0 then return; end;
+		if Library.SaveManager and Library.SaveManager.AutoSave then
+			pcall(function() Library.SaveManager:Save(Library.SaveManager.CurrentConfig or 'default'); end);
+		end;
+	end);
 end;
 
 function Library:Create(Class, Properties)
@@ -309,12 +351,20 @@ function Library:IsMouseOverColorPicker(ToggleObj)
 end;
 
 function Library:UpdateDependencyBoxes()
+	if Library.BatchDepth > 0 then
+		Library.PendingDepUpdate = true;
+		return;
+	end;
 	for _, Depbox in next, Library.DependencyBoxes do
 		Depbox:Update();
 	end;
 end;
 
 function Library:NotifyResize()
+	if Library.BatchDepth > 0 then
+		Library.PendingResizeNotify = true;
+		return;
+	end;
 	for _, Cb in next, Library.ResizeCallbacks do
 		task.defer(Cb);
 	end;
@@ -339,7 +389,7 @@ local function BindDragLoop(input, onMove, onEnd)
 		end;
 	end);
 	endedConn = InputService.InputEnded:Connect(function(endInput)
-		if endInput == input or endInput.UserInputType == Enum.UserInputType.MouseButton1 or endInput.UserInputType == Enum.UserInputType.Touch then
+		if endInput == input or endInput.UserInputType == Enum.UserInputType.MouseButton1 or endInput.UserInputType.Touch then
 			if changedConn then changedConn:Disconnect(); end;
 			if endedConn then endedConn:Disconnect(); end;
 			if onEnd then onEnd(); end;
@@ -353,7 +403,7 @@ end;
 local ResizeSuite = {};
 local Pointer = {
 	pressed = function(input)
-		return input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch;
+		return input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType.Touch;
 	end;
 };
 
@@ -535,16 +585,22 @@ Library.ResizeKit = Kit;
 function Library:UpdateColorsUsingRegistry()
 	Library.AccentColorDark = Library:GetDarkerColor(Library.AccentColor);
 	Kit.theme.colors.accent = Library.AccentColor;
+	local i = 0;
 	for _, Object in next, Library.Registry do
 		local inst = Object.Instance;
 		if inst and inst.Parent then
 			for Property, ColorIdx in next, Object.Properties do
 				if type(ColorIdx) == 'string' then
-					inst[Property] = Library[ColorIdx];
+					local val = Library[ColorIdx];
+					if val ~= nil then inst[Property] = val; end;
 				elseif type(ColorIdx) == 'function' then
 					inst[Property] = ColorIdx();
 				end;
 			end;
+		end;
+		i += 1;
+		if i % 160 == 0 then
+			RunService.Heartbeat:Wait();
 		end;
 	end;
 end;
@@ -678,7 +734,7 @@ function Library:MakeWireframeDraggable(Target, Cutoff, IsWindow)
 	Target.Active = true;
 
 	Library:GiveSignal(Target.InputBegan:Connect(function(Input)
-		if Input.UserInputType == Enum.UserInputType.MouseButton1 or Input.UserInputType.Touch then
+		if Input.UserInputType == Enum.UserInputType.MouseButton1 or Input.UserInputType == Enum.UserInputType.Touch then
 			local StartPos = Target.Position;
 			local DragStart = Input.Position;
 			if (DragStart.Y - Target.AbsolutePosition.Y) > (Cutoff or 40) then return; end;
@@ -1329,7 +1385,6 @@ do
 
 			DisplayFrame:GetPropertyChangedSignal('AbsolutePosition'):Connect(updateMenuPosition);
 			Layout:GetPropertyChangedSignal('AbsoluteContentSize'):Connect(updateMenuSize);
-
 			task.defer(updateMenuSize);
 
 			Library:AddToRegistry(ContextMenu.Inner, { BackgroundColor3 = 'BackgroundColor'; BorderColor3 = 'OutlineColor'; });
@@ -1339,7 +1394,6 @@ do
 
 			function ContextMenu:AddOption(Str, Callback)
 				if type(Callback) ~= 'function' then Callback = function() end; end;
-
 				local Button = Library:CreateLabel({
 					Active = false;
 					Size = UDim2.new(1, 0, 0, 16);
@@ -1349,14 +1403,11 @@ do
 					Parent = self.Inner;
 					TextXAlignment = Enum.TextXAlignment.Left;
 				});
-
 				Library:OnHighlight(Button, Button, { TextColor3 = 'AccentColor' }, { TextColor3 = 'FontColor' });
-
 				Button.InputBegan:Connect(function(Input)
 					if Input.UserInputType ~= Enum.UserInputType.MouseButton1 then return; end;
 					Callback();
 				end);
-
 				table.insert(self.Options, Button);
 			end;
 
@@ -1370,6 +1421,7 @@ do
 					return Library:Notify('You have not copied a color!', 2);
 				end;
 				ColorPicker:SetValueRGB(Library.ColorClipboard);
+				Library:AttemptSave();
 			end);
 
 			ContextMenu:AddOption('Copy HEX', function()
@@ -1725,6 +1777,7 @@ do
 			Label.InputBegan:Connect(function(Input)
 				if Input.UserInputType == Enum.UserInputType.MouseButton1 then
 					ModeButton:Select();
+					KeyPicker:Update();
 					Library:AttemptSave();
 				end;
 			end);
@@ -1839,6 +1892,7 @@ do
 
 						DisplayLabel.Text = Key or 'None';
 						KeyPicker.Value = Key or 'None';
+						KeyPicker:Update();
 						Library:SafeCallback(KeyPicker.ChangedCallback, Captured.KeyCode or Captured.UserInputType);
 						Library:SafeCallback(KeyPicker.Changed, Captured.KeyCode or Captured.UserInputType);
 						Library:AttemptSave();
@@ -2222,10 +2276,11 @@ do
 		TextBoxOuter.MouseLeave:Connect(function() IsHovered = false; AnimateInputState(); end);
 
 		function Textbox:SetValue(Text)
+			Text = tostring(Text or '');
 			if Info.MaxLength and #Text > Info.MaxLength then Text = Text:sub(1, Info.MaxLength); end;
 			if Textbox.Numeric and (not tonumber(Text)) and Text:len() > 0 then Text = Textbox.Value; end;
 			Textbox.Value = Text;
-			Box.Text = Text;
+			if Box.Text ~= Text then Box.Text = Text; end;
 			Library:SafeCallback(Textbox.Callback, Textbox.Value);
 			Library:SafeCallback(Textbox.Changed, Textbox.Value);
 		end;
@@ -2238,6 +2293,7 @@ do
 			end);
 		else
 			Box:GetPropertyChangedSignal('Text'):Connect(function()
+				if Library.IsLoading then return; end;
 				Textbox:SetValue(Box.Text);
 				Library:AttemptSave();
 			end);
@@ -2557,7 +2613,7 @@ do
 			local X = math.ceil(Library:MapValue(Slider.Value, Slider.Min, Slider.Max, 0, Width));
 			local TargetSize = UDim2.new(0, X, 1, 0);
 
-			if Instant then Fill.Size = TargetSize;
+			if Instant or Library.IsLoading then Fill.Size = TargetSize;
 			else Tween(Fill, Dragging and 0.045 or 0.14, { Size = TargetSize }, Enum.EasingStyle.Quint); end;
 			HideBorderRight.Visible = not (X == Width or X == 0);
 		end;
@@ -2578,7 +2634,7 @@ do
 		function Slider:SetValue(Str)
 			local Num = tonumber(Str);
 			if not Num then return; end;
-			Num = math.clamp(Num, Slider.Min, Slider.Max);
+			Num = Round(math.clamp(Num, Slider.Min, Slider.Max));
 			Slider.Value = Num;
 			Slider:Display(false);
 			Library:SafeCallback(Slider.Callback, Slider.Value);
@@ -2753,7 +2809,7 @@ do
 			local MaxX = math.clamp(math.ceil(Library:MapValue(DualSlider.MaxValue, DualSlider.Min, DualSlider.Max, 0, Width)), 0, Width);
 			local Span = math.max(0, MaxX - MinX);
 
-			if Instant then
+			if Instant or Library.IsLoading then
 				RangeFill.Position = UDim2.fromOffset(MinX, 0);
 				RangeFill.Size = UDim2.new(0, Span, 1, 0);
 				MinGrip.Position = UDim2.fromOffset(MinX, 0);
@@ -2825,6 +2881,7 @@ do
 		return DualSlider;
 	end;
 
+	-- Pooled Dropdown (keeps original animations/arrow, zero-freeze on SetValue & chained dropdowns)
 	function Funcs:AddDropdown(Idx, Info)
 		if Info.SpecialType == 'Player' then
 			Info.Values = GetPlayersString();
@@ -2923,6 +2980,7 @@ do
 		local ITEM_HEIGHT = 21;
 		local IsOpen = false;
 		local CurrentCount = 0;
+		local ButtonPool = {};
 
 		local ListOuter = Library:Create('Frame', {
 			BackgroundColor3 = Color3.new(0, 0, 0);
@@ -3006,11 +3064,11 @@ do
 			if Info.Multi then
 				local parts = {};
 				for _, Value in next, Dropdown.Values do
-					if Dropdown.Value[Value] then table.insert(parts, Value); end;
+					if Dropdown.Value and Dropdown.Value[Value] then table.insert(parts, Value); end;
 				end;
 				ItemList.Text = #parts > 0 and table.concat(parts, ', ') or '--';
 			else
-				ItemList.Text = (Dropdown.Value and Dropdown.Value ~= '') and Dropdown.Value or '--';
+				ItemList.Text = (Dropdown.Value and Dropdown.Value ~= '') and tostring(Dropdown.Value) or '--';
 			end;
 		end;
 
@@ -3023,88 +3081,100 @@ do
 			return Dropdown.Value and 1 or 0;
 		end;
 
+		local function RefreshButtonStates()
+			for _, entry in next, ButtonPool do
+				if entry.Button.Visible then
+					local val = entry.Value;
+					local selected = Info.Multi and (Dropdown.Value and Dropdown.Value[val]) or (Dropdown.Value == val);
+					entry.Button.BackgroundColor3 = selected and Library.ElevatedColor or Library.MainColor;
+					entry.Label.TextColor3 = selected and Library.AccentColor or Library.FontColor;
+					if Library.RegistryMap[entry.Label] then
+						Library.RegistryMap[entry.Label].Properties.TextColor3 = selected and 'AccentColor' or 'FontColor';
+					end;
+				end;
+			end;
+		end;
+
 		function Dropdown:BuildDropdownList()
-			local Buttons = {};
-			for _, Element in next, Scrolling:GetChildren() do
-				if not Element:IsA('UIListLayout') then Element:Destroy(); end;
+			for _, entry in next, ButtonPool do
+				entry.Button.Visible = false;
 			end;
 
 			local Count = 0;
-			for _, Value in next, Dropdown.Values do
-				local Table = {};
+			for i, Value in next, Dropdown.Values do
 				Count += 1;
+				local entry = ButtonPool[i];
+				if not entry then
+					local Button = Library:Create('TextButton', {
+						BackgroundColor3 = Library.MainColor;
+						BorderColor3 = Library.OutlineColor;
+						BorderMode = Enum.BorderMode.Middle;
+						Size = UDim2.new(1, -1, 0, ITEM_HEIGHT);
+						Text = '';
+						AutoButtonColor = false;
+						ZIndex = 203;
+						Active = true;
+						Parent = Scrolling;
+					});
+					Library:AddToRegistry(Button, { BackgroundColor3 = 'MainColor'; BorderColor3 = 'OutlineColor'; });
 
-				local Button = Library:Create('TextButton', {
-					BackgroundColor3 = Library.MainColor;
-					BorderColor3 = Library.OutlineColor;
-					BorderMode = Enum.BorderMode.Middle;
-					Size = UDim2.new(1, -1, 0, ITEM_HEIGHT);
-					Text = '';
-					AutoButtonColor = false;
-					ZIndex = 203;
-					Active = true;
-					Parent = Scrolling;
-				});
-				Library:AddToRegistry(Button, { BackgroundColor3 = 'MainColor'; BorderColor3 = 'OutlineColor'; });
+					local ButtonLabel = Library:CreateLabel({
+						Active = false;
+						Size = UDim2.new(1, -8, 1, 0);
+						Position = UDim2.new(0, 8, 0, 0);
+						TextSize = 14;
+						Text = tostring(Value);
+						TextXAlignment = Enum.TextXAlignment.Left;
+						ZIndex = 205;
+						Parent = Button;
+					});
 
-				local ButtonLabel = Library:CreateLabel({
-					Active = false;
-					Size = UDim2.new(1, -8, 1, 0);
-					Position = UDim2.new(0, 8, 0, 0);
-					TextSize = 14;
-					Text = Value;
-					TextXAlignment = Enum.TextXAlignment.Left;
-					ZIndex = 205;
-					Parent = Button;
-				});
+					entry = { Button = Button, Label = ButtonLabel, Value = Value };
+					ButtonPool[i] = entry;
 
-				local Selected = Info.Multi and Dropdown.Value[Value] or (Dropdown.Value == Value);
+					Button.MouseEnter:Connect(function()
+						local sel = Info.Multi and (Dropdown.Value and Dropdown.Value[entry.Value]) or (Dropdown.Value == entry.Value);
+						Tween(Button, 0.1, { BackgroundColor3 = Library:GetLighterColor(Library.ElevatedColor, 1.15) });
+						Tween(ButtonLabel, 0.1, { Position = UDim2.new(0, 11, 0, 0) });
+						ButtonLabel.TextColor3 = sel and Library.AccentColor or Library.FontColor;
+					end);
 
-				function Table:UpdateButton()
-					Selected = Info.Multi and Dropdown.Value[Value] or (Dropdown.Value == Value);
-					Tween(ButtonLabel, 0.12, { TextColor3 = Selected and Library.AccentColor or Library.FontColor });
-					Tween(Button, 0.12, { BackgroundColor3 = Selected and Library.ElevatedColor or Library.MainColor });
-					if Library.RegistryMap[ButtonLabel] then
-						Library.RegistryMap[ButtonLabel].Properties.TextColor3 = Selected and 'AccentColor' or 'FontColor';
-					end;
+					Button.MouseLeave:Connect(function()
+						local sel = Info.Multi and (Dropdown.Value and Dropdown.Value[entry.Value]) or (Dropdown.Value == entry.Value);
+						Tween(Button, 0.12, { BackgroundColor3 = sel and Library.ElevatedColor or Library.MainColor });
+						Tween(ButtonLabel, 0.12, { Position = UDim2.new(0, 8, 0, 0) });
+					end);
+
+					Button.MouseButton1Click:Connect(function()
+						local val = entry.Value;
+						local activeCount = Dropdown:GetActiveValues();
+						local isSelected = Info.Multi and (Dropdown.Value and Dropdown.Value[val]) or (Dropdown.Value == val);
+						local Try = not isSelected;
+						if not (activeCount == 1 and (not Try) and (not Info.AllowNull)) then
+							if Info.Multi then
+								Dropdown.Value = Dropdown.Value or {};
+								Dropdown.Value[val] = Try and true or nil;
+							else
+								Dropdown.Value = Try and val or nil;
+							end;
+							RefreshButtonStates();
+							Dropdown:Display();
+							Library:SafeCallback(Dropdown.Callback, Dropdown.Value);
+							Library:SafeCallback(Dropdown.Changed, Dropdown.Value);
+							Library:AttemptSave();
+							if not Info.Multi then Dropdown:CloseDropdown(); end;
+						end;
+					end);
 				end;
 
-				Button.MouseEnter:Connect(function()
-					Tween(Button, 0.1, { BackgroundColor3 = Library:GetLighterColor(Library.ElevatedColor, 1.15) });
-					Tween(ButtonLabel, 0.1, { Position = UDim2.new(0, 11, 0, 0) });
-				end);
-
-				Button.MouseLeave:Connect(function()
-					Tween(Button, 0.12, { BackgroundColor3 = Selected and Library.ElevatedColor or Library.MainColor });
-					Tween(ButtonLabel, 0.12, { Position = UDim2.new(0, 8, 0, 0) });
-				end);
-
-				Button.MouseButton1Click:Connect(function()
-					local Try = not Selected;
-					if not (Dropdown:GetActiveValues() == 1 and (not Try) and (not Info.AllowNull)) then
-						if Info.Multi then
-							Selected = Try;
-							Dropdown.Value[Value] = Selected and true or nil;
-						else
-							Selected = Try;
-							Dropdown.Value = Selected and Value or nil;
-							for _, OtherButton in next, Buttons do OtherButton:UpdateButton(); end;
-						end;
-						Table:UpdateButton();
-						Dropdown:Display();
-						Library:SafeCallback(Dropdown.Callback, Dropdown.Value);
-						Library:SafeCallback(Dropdown.Changed, Dropdown.Value);
-						Library:AttemptSave();
-						if not Info.Multi then Dropdown:CloseDropdown(); end;
-					end;
-				end);
-
-				Table:UpdateButton();
-				Buttons[Button] = Table;
+				entry.Value = Value;
+				entry.Label.Text = tostring(Value);
+				entry.Button.Visible = true;
 			end;
 
 			CurrentCount = Count;
 			ApplyDropdownFit();
+			RefreshButtonStates();
 			Dropdown:Display();
 		end;
 
@@ -3136,15 +3206,19 @@ do
 		function Dropdown:SetValue(Val)
 			if Dropdown.Multi then
 				local nTable = {};
-				for Value, _ in next, Val or {} do
-					if table.find(Dropdown.Values, Value) then nTable[Value] = true; end;
+				if type(Val) == 'table' then
+					for k, v in next, Val do
+						local item = type(k) == 'number' and v or (v and k or nil);
+						if item and table.find(Dropdown.Values, item) then nTable[item] = true; end;
+					end;
 				end;
 				Dropdown.Value = nTable;
 			else
-				if not Val then Dropdown.Value = nil;
+				if not Val then Dropdown.Value = Info.AllowNull and nil or Dropdown.Values[1];
 				elseif table.find(Dropdown.Values, Val) then Dropdown.Value = Val; end;
 			end;
-			Dropdown:BuildDropdownList();
+			RefreshButtonStates();
+			Dropdown:Display();
 			Library:SafeCallback(Dropdown.Callback, Dropdown.Value);
 			Library:SafeCallback(Dropdown.Changed, Dropdown.Value);
 		end;
@@ -3161,16 +3235,15 @@ do
 			end;
 		end));
 
-		Dropdown:BuildDropdownList();
-
 		if type(Info.Default) == 'string' then
 			if table.find(Dropdown.Values, Info.Default) then Dropdown.Value = Info.Default; end;
 		elseif type(Info.Default) == 'table' then
+			Dropdown.Value = {};
 			for _, Value in next, Info.Default do
 				if table.find(Dropdown.Values, Value) then Dropdown.Value[Value] = true; end;
 			end;
 		elseif type(Info.Default) == 'number' and Dropdown.Values[Info.Default] ~= nil then
-			if Info.Multi then Dropdown.Value[Dropdown.Values[Info.Default]] = true;
+			if Info.Multi then Dropdown.Value = { [Dropdown.Values[Info.Default]] = true };
 			else Dropdown.Value = Dropdown.Values[Info.Default]; end;
 		end;
 
@@ -3733,6 +3806,7 @@ function Library:CreateWindow(...)
 			Library:Create('UIListLayout', { FillDirection = Enum.FillDirection.Vertical; SortOrder = Enum.SortOrder.LayoutOrder; Parent = Container; });
 
 			function Groupbox:Resize()
+				if Library.BatchDepth > 0 then Library.PendingResizeNotify = true; return; end;
 				local Size = 0;
 				for _, Element in next, Groupbox.Container:GetChildren() do
 					if not Element:IsA('UIListLayout') and Element.Visible then
@@ -3907,6 +3981,203 @@ function Library:CreateWindow(...)
 	return Window;
 end;
 
+-- ============================================================================
+-- SaveManager (Saves ALL controls & ALL dropdowns; NEVER touches ThemeManager)
+-- ============================================================================
+local SaveManager = {
+	Folder = 'GlowWare/Configs';
+	AutoSave = false;
+	CurrentConfig = 'default';
+	IgnoreThemeKeys = {
+		FontColor = true, MutedTextColor = true, MainColor = true,
+		BackgroundColor = true, ElevatedColor = true, AccentColor = true,
+		OutlineColor = true, RiskColor = true,
+	};
+};
+
+local function HasFileAPI()
+	return type(writefile) == 'function' and type(readfile) == 'function' and type(isfile) == 'function';
+end;
+
+local function EnsureFolder(path)
+	if type(makefolder) ~= 'function' or type(isfolder) ~= 'function' then return; end;
+	local parts = path:split('/');
+	local cur = '';
+	for _, p in ipairs(parts) do
+		cur = cur == '' and p or (cur .. '/' .. p);
+		if not isfolder(cur) then pcall(makefolder, cur); end;
+	end;
+end;
+
+function SaveManager:ConfigPath(name)
+	name = tostring(name or 'default'):gsub('[^%w%-%_]', '_');
+	return SaveManager.Folder .. '/' .. name .. '.json';
+end;
+
+function SaveManager:Serialize()
+	local data = { toggles = {}, options = {} };
+
+	for idx, toggle in next, Toggles do
+		if not SaveManager.IgnoreThemeKeys[idx] then
+			data.toggles[idx] = not not toggle.Value;
+		end;
+	end;
+
+	for idx, opt in next, Options do
+		if not SaveManager.IgnoreThemeKeys[idx] then
+			local t = opt.Type;
+			if t == 'Toggle' then
+				data.options[idx] = { type = 'Toggle', value = not not opt.Value };
+			elseif t == 'Slider' then
+				data.options[idx] = { type = 'Slider', value = opt.Value };
+			elseif t == 'DualSlider' then
+				data.options[idx] = { type = 'DualSlider', min = opt.MinValue, max = opt.MaxValue };
+			elseif t == 'Input' then
+				data.options[idx] = { type = 'Input', value = opt.Value };
+			elseif t == 'KeyPicker' then
+				data.options[idx] = { type = 'KeyPicker', value = opt.Value, mode = opt.Mode };
+			elseif t == 'ColorPicker' then
+				data.options[idx] = { type = 'ColorPicker', color = opt.Value:ToHex(), transparency = opt.Transparency or 0 };
+			elseif t == 'Dropdown' then
+				data.options[idx] = { type = 'Dropdown', value = opt.Value };
+			elseif t == 'MultiDropdown' then
+				local selected = {};
+				if type(opt.Value) == 'table' then
+					for k, v in next, opt.Value do
+						if v then table.insert(selected, k); end;
+					end;
+				end;
+				data.options[idx] = { type = 'MultiDropdown', values = selected };
+			end;
+		end;
+	end;
+
+	return HttpService:JSONEncode(data);
+end;
+
+function SaveManager:Save(name)
+	name = name or SaveManager.CurrentConfig or 'default';
+	SaveManager.CurrentConfig = name;
+	if not HasFileAPI() then return false, 'File API unavailable'; end;
+	EnsureFolder(SaveManager.Folder);
+	local ok, err = pcall(writefile, SaveManager:ConfigPath(name), SaveManager:Serialize());
+	if not ok then return false, tostring(err); end;
+	return true;
+end;
+
+function SaveManager:Load(name)
+	name = name or SaveManager.CurrentConfig or 'default';
+	SaveManager.CurrentConfig = name;
+	if not HasFileAPI() then return false, 'File API unavailable'; end;
+	local path = SaveManager:ConfigPath(name);
+	if not isfile(path) then return false, 'Config not found'; end;
+
+	local okRaw, raw = pcall(readfile, path);
+	if not okRaw or type(raw) ~= 'string' then return false, 'Failed to read config'; end;
+	local okJson, data = pcall(HttpService.JSONDecode, HttpService, raw);
+	if not okJson or type(data) ~= 'table' then return false, 'Invalid JSON'; end;
+
+	task.spawn(function()
+		Library.IsLoading = true;
+		Library:BeginBatch();
+
+		if type(data.toggles) == 'table' then
+			for idx, val in next, data.toggles do
+				local t = Toggles[idx];
+				if t and t.SetValue then pcall(t.SetValue, t, val); end;
+			end;
+		end;
+
+		if type(data.options) == 'table' then
+			for idx, entry in next, data.options do
+				local opt = Options[idx];
+				if opt and type(entry) == 'table' then
+					if entry.type == 'Slider' and opt.SetValue then
+						pcall(opt.SetValue, opt, entry.value);
+					elseif entry.type == 'DualSlider' and opt.SetValues then
+						pcall(opt.SetValues, opt, entry.min, entry.max);
+					elseif entry.type == 'Input' and opt.SetValue then
+						pcall(opt.SetValue, opt, entry.value);
+					elseif entry.type == 'KeyPicker' and opt.SetValue then
+						pcall(opt.SetValue, opt, { entry.value, entry.mode });
+					elseif entry.type == 'ColorPicker' and opt.SetValueRGB then
+						local okHex, col = pcall(Color3.fromHex, entry.color or 'FFFFFF');
+						if okHex then pcall(opt.SetValueRGB, opt, col, entry.transparency or 0); end;
+					end;
+				end;
+			end;
+		end;
+
+		-- Multi-pass dropdown restore so chained dropdowns settle cleanly
+		for _ = 1, 2 do
+			if type(data.options) == 'table' then
+				for idx, entry in next, data.options do
+					local opt = Options[idx];
+					if opt and type(entry) == 'table' and opt.SetValue then
+						if entry.type == 'Dropdown' then
+							pcall(opt.SetValue, opt, entry.value);
+						elseif entry.type == 'MultiDropdown' then
+							pcall(opt.SetValue, opt, entry.values or {});
+						end;
+					end;
+				end;
+			end;
+			RunService.Heartbeat:Wait();
+		end;
+
+		Library:EndBatch();
+		Library.IsLoading = false;
+		Library:Notify('Loaded config: ' .. tostring(name), 2.5);
+	end);
+
+	return true;
+end;
+
+Library.SaveManager = SaveManager;
+
+-- ============================================================================
+-- ThemeManager (Separate from SaveManager; only updates theme colors)
+-- ============================================================================
+local ThemeManager = {
+	Folder = 'GlowWare/Themes';
+	BuiltInThemes = {
+		Slate = {
+			FontColor = Color3.fromRGB(238, 240, 244),
+			MutedTextColor = Color3.fromRGB(148, 155, 165),
+			MainColor = Color3.fromRGB(25, 27, 30),
+			BackgroundColor = Color3.fromRGB(17, 18, 20),
+			ElevatedColor = Color3.fromRGB(34, 37, 42),
+			AccentColor = Color3.fromRGB(71, 119, 182),
+			OutlineColor = Color3.fromRGB(58, 62, 69),
+		},
+		ObsidianDark = {
+			FontColor = Color3.fromRGB(240, 240, 240),
+			MutedTextColor = Color3.fromRGB(135, 135, 145),
+			MainColor = Color3.fromRGB(24, 24, 24),
+			BackgroundColor = Color3.fromRGB(20, 20, 20),
+			ElevatedColor = Color3.fromRGB(32, 32, 36),
+			AccentColor = Color3.fromRGB(71, 119, 182),
+			OutlineColor = Color3.fromRGB(52, 52, 58),
+		},
+	};
+};
+
+function ThemeManager:ApplyTheme(theme)
+	if type(theme) == 'string' then theme = ThemeManager.BuiltInThemes[theme]; end;
+	if type(theme) ~= 'table' then return; end;
+	task.spawn(function()
+		Library.IsLoading = true;
+		for k, v in next, theme do
+			if typeof(v) == 'Color3' then Library[k] = v; end;
+		end;
+		Library:UpdateColorsUsingRegistry();
+		Library.IsLoading = false;
+		Library:Notify('Theme applied.', 2);
+	end);
+end;
+
+Library.ThemeManager = ThemeManager;
+
 local function OnPlayerChange()
 	local PlayerList = GetPlayersString();
 	for _, Value in next, Options do
@@ -3920,4 +4191,6 @@ Library:GiveSignal(Players.PlayerAdded:Connect(OnPlayerChange));
 Library:GiveSignal(Players.PlayerRemoving:Connect(OnPlayerChange));
 
 getgenv().Library = Library;
+getgenv().SaveManager = SaveManager;
+getgenv().ThemeManager = ThemeManager;
 return Library;
