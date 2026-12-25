@@ -469,12 +469,42 @@ local SaveManager = {} do
 			end
 		end)
 
-		Options.SaveManager_ConfigString:OnChanged(function(value)
-			applyConfigString(value, false)
-		end)
+		if configInput and configInput.OnChanged then
+			configInput:OnChanged(function(value)
+				applyConfigString(value, true)
+			end)
+		elseif Options.SaveManager_ConfigString and Options.SaveManager_ConfigString.OnChanged then
+			Options.SaveManager_ConfigString:OnChanged(function(value)
+				applyConfigString(value, true)
+			end)
+		end
 
-		task.defer(function()
-			local box = configInput and (configInput.Instance or configInput.TextBox)
+		task.spawn(function()
+			local function findBox(root)
+				for _, desc in ipairs(root:GetDescendants()) do
+					if desc:IsA('TextBox') and desc.PlaceholderText == 'Paste CFG1:... or JSON here' then
+						return desc
+					end
+				end
+			end
+
+			local box = configInput and (configInput.Instance or configInput.TextBox or configInput.InputBox)
+			if not (typeof(box) == 'Instance' and box:IsA('TextBox')) then
+				local players = game:GetService('Players')
+				local lp = players.LocalPlayer
+				local targets = { lp and lp:FindFirstChildOfClass('PlayerGui'), gethui and gethui(), game:GetService('CoreGui') }
+				for _ = 1, 20 do
+					for _, root in ipairs(targets) do
+						if root then
+							box = findBox(root)
+							if box then break end
+						end
+					end
+					if box then break end
+					task.wait(0.1)
+				end
+			end
+
 			if typeof(box) == 'Instance' and box:IsA('TextBox') then
 				box.FocusLost:Connect(function(enterPressed)
 					if enterPressed then
