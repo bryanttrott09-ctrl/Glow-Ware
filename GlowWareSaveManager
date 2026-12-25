@@ -378,33 +378,49 @@ local SaveManager = {} do
 		end
 	end
 
-	local function setButtonLabel(button, text)
+	local function findButtonInstance(root, defaultText)
+		if typeof(root) == 'Instance' then
+			if root:IsA('TextButton') or root:IsA('TextLabel') then
+				return root
+			end
+			for _, desc in ipairs(root:GetDescendants()) do
+				if (desc:IsA('TextButton') or desc:IsA('TextLabel')) and desc.Text == defaultText then
+					return desc
+				end
+			end
+		end
+		return nil
+	end
+
+	local function setButtonLabel(button, defaultText, text)
 		if not button then return end
 		if button.SetText then
 			pcall(button.SetText, button, text)
 		end
-		local label = button.TextLabel or button.Label or (button.Instance and (button.Instance:FindFirstChildOfClass('TextLabel') or button.Instance:FindFirstChildOfClass('TextButton')))
+		local label = button.TextLabel or button.Label
+		if not label and button.Instance then
+			label = findButtonInstance(button.Instance, defaultText)
+		end
 		if label and (label:IsA('TextLabel') or label:IsA('TextButton')) then
 			label.Text = text
 		end
 	end
 
-	local function createConfirmButton(section, defaultText, timeout, callback)
+	local function bindConfirm(button, defaultText, timeout, callback)
 		local armed = false
 		local token = 0
-		local button
 
 		local function reset()
 			armed = false
-			setButtonLabel(button, defaultText)
+			setButtonLabel(button, defaultText, defaultText)
 		end
 
-		button = section:AddButton(defaultText, function()
+		local function wrapped()
 			if not armed then
 				armed = true
 				token += 1
 				local myToken = token
-				setButtonLabel(button, 'Are you sure?')
+				setButtonLabel(button, defaultText, 'Are you sure?')
 
 				task.delay(timeout or 1, function()
 					if armed and token == myToken then
@@ -418,9 +434,22 @@ local SaveManager = {} do
 			if callback then
 				callback()
 			end
-		end)
+		end
 
-		return button
+		if type(button) == 'table' then
+			if button.Func ~= nil then button.Func = wrapped end
+			if button.Callback ~= nil then button.Callback = wrapped end
+		end
+
+		local inst = button and (button.Instance or button.Button or button.Object)
+		if typeof(inst) == 'Instance' and inst:IsA('GuiButton') then
+			for _, conn in ipairs(getconnections and getconnections(inst.MouseButton1Click) or {}) do
+				conn:Disable()
+			end
+			inst.MouseButton1Click:Connect(wrapped)
+		end
+
+		return wrapped
 	end
 
 	function SaveManager:BuildConfigSection(tab)
@@ -460,7 +489,30 @@ local SaveManager = {} do
 			self.Library:Notify(string.format('Loaded config %q', name))
 		end)
 
-		local overwriteBtn = createConfirmButton(section, 'Overwrite config', 1, function()
+		local overwriteArmed = false
+		local overwriteToken = 0
+		local overwriteBtn
+		local deleteBtn
+
+		local function onOverwrite()
+			if not overwriteArmed then
+				overwriteArmed = true
+				overwriteToken += 1
+				local myToken = overwriteToken
+				setButtonLabel(overwriteBtn, 'Overwrite config', 'Are you sure?')
+
+				task.delay(1, function()
+					if overwriteArmed and overwriteToken == myToken then
+						overwriteArmed = false
+						setButtonLabel(overwriteBtn, 'Overwrite config', 'Overwrite config')
+					end
+				end)
+				return
+			end
+
+			overwriteArmed = false
+			setButtonLabel(overwriteBtn, 'Overwrite config', 'Overwrite config')
+
 			local name = Options.SaveManager_ConfigList.Value
 			if not name then
 				return self.Library:Notify('No config file is selected', 2.5)
@@ -472,9 +524,30 @@ local SaveManager = {} do
 			end
 
 			self.Library:Notify(string.format('Overwrote config %q', name))
-		end)
+		end
 
-		local deleteBtn = createConfirmButton(section, 'Delete config', 1, function()
+		local deleteArmed = false
+		local deleteToken = 0
+
+		local function onDelete()
+			if not deleteArmed then
+				deleteArmed = true
+				deleteToken += 1
+				local myToken = deleteToken
+				setButtonLabel(deleteBtn, 'Delete config', 'Are you sure?')
+
+				task.delay(1, function()
+					if deleteArmed and deleteToken == myToken then
+						deleteArmed = false
+						setButtonLabel(deleteBtn, 'Delete config', 'Delete config')
+					end
+				end)
+				return
+			end
+
+			deleteArmed = false
+			setButtonLabel(deleteBtn, 'Delete config', 'Delete config')
+
 			local name = Options.SaveManager_ConfigList.Value
 			if not name then
 				return self.Library:Notify('No config file is selected', 2.5)
@@ -488,12 +561,40 @@ local SaveManager = {} do
 			self.Library:Notify(string.format('Deleted config %q', name))
 			Options.SaveManager_ConfigList:SetValues(self:RefreshConfigList())
 			Options.SaveManager_ConfigList:SetValue(nil)
+		end
+
+		overwriteBtn = section:AddButton('Overwrite config', onOverwrite)
+		if overwriteBtn and type(overwriteBtn.AddButton) == 'function' then
+			deleteBtn = overwriteBtn:AddButton('Delete config', onDelete)
+		else
+			deleteBtn = section:AddButton('Delete config', onDelete)
+		end
+
+		bindConfirm(overwriteBtn, 'Overwrite config', 1, function()
+			local name = Options.SaveManager_ConfigList.Value
+			if not name then
+				return self.Library:Notify('No config file is selected', 2.5)
+			end
+			local success, err = self:Save(name)
+			if not success then
+				return self.Library:Notify('Failed to overwrite config: ' .. err)
+			end
+			self.Library:Notify(string.format('Overwrote config %q', name))
 		end)
 
-		-- Pair Delete config beside Overwrite config if your Linoria fork supports AddButton chaining
-		if overwriteBtn and overwriteBtn.AddButton and not deleteBtn then
-			-- no-op fallback
-		end
+		bindConfirm(deleteBtn, 'Delete config', 1, function()
+			local name = Options.SaveManager_ConfigList.Value
+			if not name then
+				return self.Library:Notify('No config file is selected', 2.5)
+			end
+			local success, err = self:Delete(name)
+			if not success then
+				return self.Library:Notify('Failed to delete config: ' .. err)
+			end
+			self.Library:Notify(string.format('Deleted config %q', name))
+			Options.SaveManager_ConfigList:SetValues(self:RefreshConfigList())
+			Options.SaveManager_ConfigList:SetValue(nil)
+		end)
 
 		section:AddButton('Refresh list', function()
 			Options.SaveManager_ConfigList:SetValues(self:RefreshConfigList())
