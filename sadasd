@@ -2988,17 +2988,17 @@ do
 		local DropdownStroke = Library:ApplyBorder(DropdownInner, 'OutlineColor', 1, 0.35);
 		Library:AddToRegistry(DropdownInner, { BackgroundColor3 = 'ElevatedColor'; BorderColor3 = 'OutlineColor'; });
 
-		local DropdownArrow = Library:Create('ImageLabel', {
+			local DropdownArrow = Library:Create('ImageLabel', {
 			AnchorPoint = Vector2.new(0, 0.5);
 			BackgroundTransparency = 1;
 			Position = UDim2.new(1, -18, 0.5, 0);
 			Size = UDim2.new(0, 12, 0, 12);
 			Image = 'http://www.roblox.com/asset/?id=6282522798';
 			ImageColor3 = Library.FontColor;
-			ResampleMode = Enum.ResamplerMode.Smooth;
 			ZIndex = 8;
 			Parent = DropdownInner;
 		});
+		SetResamplerMode(DropdownArrow, Enum.ResamplerMode.Default);
 
 		local ItemList = Library:CreateLabel({
 			Position = UDim2.new(0, 8, 0, 0);
