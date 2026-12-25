@@ -349,7 +349,7 @@ local function BindDragLoop(input, onMove, onEnd)
 	Library:GiveSignal(endedConn);
 end;
 
--- < Exact ResizeSuite >
+-- < Unified ResizeSuite >
 local ResizeSuite = {};
 local Pointer = {
 	pressed = function(input)
@@ -1048,7 +1048,6 @@ do
 			Parent = DisplayFrame;
 		});
 
-		-- Slightly trimmed color picker dimensions (~8-9% smaller)
 		local PickerFrameOuter = Library:Create('Frame', {
 			Name = 'Color';
 			BackgroundColor3 = Color3.new(0, 0, 0);
@@ -1662,7 +1661,6 @@ do
 			Parent = ModeSelectInner;
 		});
 
-		-- Recessed row card inside the HUD keybind menu
 		local EntryRow = Library:Create('Frame', {
 			BackgroundColor3 = Library.ElevatedColor;
 			BackgroundTransparency = 0.28;
@@ -3334,7 +3332,6 @@ do
 	Library.WatermarkText = WatermarkLabel;
 	Library:MakeDraggable(Library.Watermark, nil, false);
 
-	-- Unique HUD Keybind Card (Slate Graphite + Left Accent Rail + Badge + Wireframe Drag)
 	local KeybindOuter = Library:Create('Frame', {
 		AnchorPoint = Vector2.new(0, 0.5);
 		BackgroundColor3 = Color3.new(0, 0, 0);
