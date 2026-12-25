@@ -87,6 +87,9 @@ local ThemeManager = {} do
 	}
 
 	local THEME_FIELDS = { 'FontColor', 'MainColor', 'AccentColor', 'BackgroundColor', 'OutlineColor', 'RiskColor' }
+	local applyingScheme = false
+	local updateScheduled = false
+	local lastAppliedRiskHex = nil
 
 	function ThemeManager:GetRiskColor()
 		if Options and Options.RiskColor and typeof(Options.RiskColor.Value) == 'Color3' then
@@ -112,11 +115,60 @@ local ThemeManager = {} do
 		return scheme
 	end
 
+	function ThemeManager:FlushThemeUpdate()
+		updateScheduled = false
+
+		local changed = false
+		for _, field in next, THEME_FIELDS do
+			local opt = Options and Options[field]
+			if opt and self.Library and self.Library[field] ~= opt.Value then
+				self.Library[field] = opt.Value
+				changed = true
+			elseif self.Library and field == 'RiskColor' and not self.Library.RiskColor then
+				self.Library.RiskColor = self.DefaultRiskColor
+				changed = true
+			end
+		end
+
+		if self.Library then
+			if self.Library.AccentColor and self.Library.GetDarkerColor then
+				local dark = self.Library:GetDarkerColor(self.Library.AccentColor)
+				if self.Library.AccentColorDark ~= dark then
+					self.Library.AccentColorDark = dark
+				end
+			end
+			if changed and self.Library.UpdateColorsUsingRegistry then
+				self.Library:UpdateColorsUsingRegistry()
+			end
+		end
+
+		local risk = self:GetRiskColor()
+		local riskHex = risk:ToHex()
+		if riskHex ~= lastAppliedRiskHex then
+			lastAppliedRiskHex = riskHex
+			local saveMgr = (getgenv and getgenv().SaveManager) or SaveManager
+			if saveMgr and type(saveMgr.ApplyRiskColor) == 'function' then
+				pcall(saveMgr.ApplyRiskColor, saveMgr, risk)
+			end
+		end
+	end
+
+	function ThemeManager:ThemeUpdate()
+		if applyingScheme or updateScheduled then
+			return
+		end
+		updateScheduled = true
+		task.defer(function()
+			self:FlushThemeUpdate()
+		end)
+	end
+
 	function ThemeManager:ApplySchemeTable(scheme)
 		if type(scheme) ~= 'table' then
 			return false, 'invalid theme format'
 		end
 
+		applyingScheme = true
 		for _, field in next, THEME_FIELDS do
 			local hex = scheme[field]
 			if type(hex) == 'string' then
@@ -141,8 +193,10 @@ local ThemeManager = {} do
 				Options.RiskColor:SetValueRGB(fallbackRisk)
 			end
 		end
+		applyingScheme = false
 
-		self:ThemeUpdate()
+		updateScheduled = false
+		self:FlushThemeUpdate()
 		return true
 	end
 
@@ -209,32 +263,6 @@ local ThemeManager = {} do
 
 		local scheme = customThemeData or data[2]
 		self:ApplySchemeTable(scheme)
-	end
-
-	function ThemeManager:ThemeUpdate()
-		for _, field in next, THEME_FIELDS do
-			if Options and Options[field] then
-				if self.Library then
-					self.Library[field] = Options[field].Value
-				end
-			elseif self.Library and field == 'RiskColor' and not self.Library.RiskColor then
-				self.Library.RiskColor = self.DefaultRiskColor
-			end
-		end
-
-		if self.Library then
-			if self.Library.AccentColor and self.Library.GetDarkerColor then
-				self.Library.AccentColorDark = self.Library:GetDarkerColor(self.Library.AccentColor)
-			end
-			if self.Library.UpdateColorsUsingRegistry then
-				self.Library:UpdateColorsUsingRegistry()
-			end
-		end
-
-		local saveMgr = (getgenv and getgenv().SaveManager) or SaveManager
-		if saveMgr and type(saveMgr.ApplyRiskColor) == 'function' then
-			pcall(saveMgr.ApplyRiskColor, saveMgr, self:GetRiskColor())
-		end
 	end
 
 	function ThemeManager:LoadDefault()
