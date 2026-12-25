@@ -129,6 +129,29 @@ local ThemeManager = {} do
 		end
 	end
 
+	function ThemeManager:AttachSaveManager(saveMgr)
+		local mgr = saveMgr or (getgenv and getgenv().SaveManager) or SaveManager
+		if not mgr then return end
+
+		if type(mgr.IgnoreThemeSettings) == 'function' then
+			pcall(mgr.IgnoreThemeSettings, mgr)
+		end
+		if type(mgr.SetIgnoreIndexes) == 'function' then
+			pcall(mgr.SetIgnoreIndexes, mgr, { 'RiskColor', 'ThemeManager_ThemeString' })
+		end
+
+		local risk = self:GetRiskColor()
+		if type(mgr.ApplyRiskColor) == 'function' then
+			pcall(mgr.ApplyRiskColor, mgr, risk)
+		end
+
+		self:OnRiskColorChanged(function(color)
+			if type(mgr.ApplyRiskColor) == 'function' then
+				pcall(mgr.ApplyRiskColor, mgr, color)
+			end
+		end)
+	end
+
 	function ThemeManager:CollectScheme()
 		local scheme = {}
 		for _, field in next, THEME_FIELDS do
@@ -452,16 +475,7 @@ local ThemeManager = {} do
 			end
 		end
 
-		local saveMgr = (getgenv and getgenv().SaveManager) or SaveManager
-		if saveMgr then
-			if type(saveMgr.IgnoreThemeSettings) == 'function' then
-				pcall(saveMgr.IgnoreThemeSettings, saveMgr)
-			end
-			if type(saveMgr.SetIgnoreIndexes) == 'function' then
-				pcall(saveMgr.SetIgnoreIndexes, saveMgr, { 'RiskColor', 'ThemeManager_ThemeString' })
-			end
-			self:PushRiskColor(self:GetRiskColor())
-		end
+		self:AttachSaveManager()
 	end
 
 	function ThemeManager:GetCustomTheme(file)
@@ -557,6 +571,24 @@ local ThemeManager = {} do
 	function ThemeManager:ApplyToGroupbox(groupbox)
 		assert(self.Library, 'Must set ThemeManager.Library first!')
 		self:CreateThemeManager(groupbox)
+	end
+
+	function ThemeManager:Use(library, folder, target, saveManager)
+		if library then
+			self:SetLibrary(library)
+		end
+		if folder then
+			self:SetFolder(folder)
+		end
+		if target then
+			if type(target) == 'table' and type(target.AddLeftGroupbox) == 'function' then
+				self:ApplyToTab(target)
+			else
+				self:ApplyToGroupbox(target)
+			end
+		end
+		self:AttachSaveManager(saveManager)
+		return self
 	end
 
 	ThemeManager:BuildFolderTree()
