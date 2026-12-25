@@ -469,7 +469,11 @@ end;
 
 function ResizeSuite.fitKeybindList(list, widestEntryWidth, visibleCount, MIN_WIDTH, ENTRY_HEIGHT, HEADER_HEIGHT)
 	if not list or not list.outer then return; end;
-	list.outer.Size = UDim2.fromOffset(math.max(widestEntryWidth + 10, MIN_WIDTH), visibleCount * ENTRY_HEIGHT + HEADER_HEIGHT);
+	local padHeight = visibleCount > 0 and 8 or 2;
+	list.outer.Size = UDim2.fromOffset(
+		math.max(widestEntryWidth + 24, MIN_WIDTH),
+		visibleCount * ENTRY_HEIGHT + HEADER_HEIGHT + padHeight
+	);
 end;
 
 function ResizeSuite.fitDropdown(outer, list, scroller, count, SHOWN, ITEM)
@@ -674,7 +678,7 @@ function Library:MakeWireframeDraggable(Target, Cutoff, IsWindow)
 	Target.Active = true;
 
 	Library:GiveSignal(Target.InputBegan:Connect(function(Input)
-		if Input.UserInputType == Enum.UserInputType.MouseButton1 or Input.UserInputType == Enum.UserInputType.Touch then
+		if Input.UserInputType == Enum.UserInputType.MouseButton1 or Input.UserInputType.Touch then
 			local StartPos = Target.Position;
 			local DragStart = Input.Position;
 			if (DragStart.Y - Target.AbsolutePosition.Y) > (Cutoff or 40) then return; end;
@@ -1044,12 +1048,13 @@ do
 			Parent = DisplayFrame;
 		});
 
+		-- Slightly trimmed color picker dimensions (~8-9% smaller)
 		local PickerFrameOuter = Library:Create('Frame', {
 			Name = 'Color';
 			BackgroundColor3 = Color3.new(0, 0, 0);
 			BorderColor3 = Color3.new(0, 0, 0);
 			Position = UDim2.fromOffset(DisplayFrame.AbsolutePosition.X, DisplayFrame.AbsolutePosition.Y + 18);
-			Size = UDim2.fromOffset(230, Info.Transparency and 271 or 253);
+			Size = UDim2.fromOffset(210, Info.Transparency and 250 or 234);
 			Visible = false;
 			ZIndex = 15;
 			Parent = ScreenGui;
@@ -1092,8 +1097,8 @@ do
 
 		local SatVibMapOuter = Library:Create('Frame', {
 			BorderColor3 = Color3.new(0, 0, 0);
-			Position = UDim2.new(0, 4, 0, 25);
-			Size = UDim2.new(0, 200, 0, 200);
+			Position = UDim2.new(0, 4, 0, 24);
+			Size = UDim2.new(0, 182, 0, 182);
 			ZIndex = 17;
 			Parent = PickerFrameInner;
 		});
@@ -1136,8 +1141,8 @@ do
 
 		local HueSelectorOuter = Library:Create('Frame', {
 			BorderColor3 = Color3.new(0, 0, 0);
-			Position = UDim2.new(0, 208, 0, 25);
-			Size = UDim2.new(0, 15, 0, 200);
+			Position = UDim2.new(0, 191, 0, 24);
+			Size = UDim2.new(0, 14, 0, 182);
 			ZIndex = 17;
 			Parent = PickerFrameInner;
 		});
@@ -1161,8 +1166,8 @@ do
 
 		local HueBoxOuter = Library:Create('Frame', {
 			BorderColor3 = Color3.new(0, 0, 0);
-			Position = UDim2.fromOffset(4, 228);
-			Size = UDim2.new(0.5, -6, 0, 20);
+			Position = UDim2.fromOffset(4, 210);
+			Size = UDim2.new(0.5, -6, 0, 19);
 			ZIndex = 18;
 			Parent = PickerFrameInner;
 		});
@@ -1194,7 +1199,7 @@ do
 			PlaceholderText = 'Hex color';
 			Text = '#FFFFFF';
 			TextColor3 = Library.FontColor;
-			TextSize = 14;
+			TextSize = 13;
 			TextStrokeTransparency = 0;
 			TextXAlignment = Enum.TextXAlignment.Left;
 			ZIndex = 20;
@@ -1204,8 +1209,8 @@ do
 		Library:ApplyTextStroke(HueBox);
 
 		local RgbBoxBase = HueBoxOuter:Clone();
-		RgbBoxBase.Position = UDim2.new(0.5, 2, 0, 228);
-		RgbBoxBase.Size = UDim2.new(0.5, -6, 0, 20);
+		RgbBoxBase.Position = UDim2.new(0.5, 2, 0, 210);
+		RgbBoxBase.Size = UDim2.new(0.5, -6, 0, 19);
 		RgbBoxBase.Parent = PickerFrameInner;
 
 		local RgbBoxInner = RgbBoxBase:FindFirstChild('Frame');
@@ -1221,8 +1226,8 @@ do
 		if Info.Transparency then
 			local TransparencyBoxOuter = Library:Create('Frame', {
 				BorderColor3 = Color3.new(0, 0, 0);
-				Position = UDim2.fromOffset(4, 251);
-				Size = UDim2.new(1, -8, 0, 15);
+				Position = UDim2.fromOffset(4, 232);
+				Size = UDim2.new(1, -8, 0, 14);
 				ZIndex = 19;
 				Parent = PickerFrameInner;
 			});
@@ -1260,7 +1265,7 @@ do
 			Size = UDim2.new(1, 0, 0, 14);
 			Position = UDim2.fromOffset(6, 5);
 			TextXAlignment = Enum.TextXAlignment.Left;
-			TextSize = 14;
+			TextSize = 13;
 			Text = ColorPicker.Title;
 			TextWrapped = false;
 			ZIndex = 16;
@@ -1657,13 +1662,38 @@ do
 			Parent = ModeSelectInner;
 		});
 
+		-- Recessed row card inside the HUD keybind menu
+		local EntryRow = Library:Create('Frame', {
+			BackgroundColor3 = Library.ElevatedColor;
+			BackgroundTransparency = 0.28;
+			BorderSizePixel = 0;
+			Size = UDim2.new(1, -6, 0, 20);
+			Visible = false;
+			ZIndex = 106;
+			Parent = Library.KeybindContainer;
+		});
+		Library:ApplyCorner(EntryRow, 2);
+		local RowStroke = Library:ApplyBorder(EntryRow, 'OutlineColor', 1, 0.55);
+		Library:AddToRegistry(EntryRow, { BackgroundColor3 = 'ElevatedColor'; }, true);
+
+		local RowRail = Library:Create('Frame', {
+			BackgroundColor3 = Library.AccentColor;
+			BorderSizePixel = 0;
+			Size = UDim2.new(0, 2, 1, -4);
+			Position = UDim2.new(0, 2, 0, 2);
+			ZIndex = 108;
+			Parent = EntryRow;
+		});
+		Library:AddToRegistry(RowRail, { BackgroundColor3 = 'AccentColor'; }, true);
+
 		local ContainerLabel = Library:CreateLabel({
 			TextXAlignment = Enum.TextXAlignment.Left;
-			Size = UDim2.new(1, 0, 0, 18);
+			Size = UDim2.new(1, -12, 1, 0);
+			Position = UDim2.new(0, 8, 0, 0);
 			TextSize = 13;
-			Visible = false;
+			Visible = true;
 			ZIndex = 110;
-			Parent = Library.KeybindContainer;
+			Parent = EntryRow;
 		}, true);
 
 		local Modes = Info.Modes or { 'Always', 'Toggle', 'Hold' };
@@ -1709,7 +1739,9 @@ do
 			if Info.NoUI or not Library.KeybindContainer then return; end;
 			local State = KeyPicker:GetState();
 			ContainerLabel.Text = string.format('[%s] %s (%s)', KeyPicker.Value, Info.Text, KeyPicker.Mode or 'None');
-			ContainerLabel.Visible = true;
+			EntryRow.Visible = true;
+			RowRail.BackgroundTransparency = State and 0 or 0.72;
+			RowStroke.Transparency = State and 0.15 or 0.55;
 			ContainerLabel.TextColor3 = State and Library.AccentColor or Library.FontColor;
 			if Library.RegistryMap[ContainerLabel] then
 				Library.RegistryMap[ContainerLabel].Properties.TextColor3 = State and 'AccentColor' or 'FontColor';
@@ -1717,13 +1749,20 @@ do
 
 			local visibleCount = 0;
 			local widestEntryWidth = 0;
-			for _, Label in next, Library.KeybindContainer:GetChildren() do
-				if Label:IsA('TextLabel') and Label.Visible then
+			for _, Row in next, Library.KeybindContainer:GetChildren() do
+				if Row:IsA('Frame') and Row.Visible then
 					visibleCount += 1;
-					if Label.TextBounds.X > widestEntryWidth then widestEntryWidth = Label.TextBounds.X; end;
+					local lbl = Row:FindFirstChildOfClass('TextLabel');
+					if lbl then
+						local w = Library:GetTextBounds(lbl.Text, Library.Font, lbl.TextSize);
+						if w > widestEntryWidth then widestEntryWidth = w; end;
+					end;
 				end;
 			end;
-			ResizeSuite.fitKeybindList({ outer = Library.KeybindFrame }, widestEntryWidth, visibleCount, 216, 18, 26);
+			if Library.KeybindCountLabel then
+				Library.KeybindCountLabel.Text = tostring(visibleCount);
+			end;
+			ResizeSuite.fitKeybindList({ outer = Library.KeybindFrame }, widestEntryWidth, visibleCount, 224, 24, 30);
 		end;
 
 		function KeyPicker:GetState()
@@ -3295,61 +3334,127 @@ do
 	Library.WatermarkText = WatermarkLabel;
 	Library:MakeDraggable(Library.Watermark, nil, false);
 
+	-- Unique HUD Keybind Card (Slate Graphite + Left Accent Rail + Badge + Wireframe Drag)
 	local KeybindOuter = Library:Create('Frame', {
 		AnchorPoint = Vector2.new(0, 0.5);
-		BorderColor3 = Color3.new(0, 0, 0);
+		BackgroundColor3 = Color3.new(0, 0, 0);
+		BorderSizePixel = 0;
 		Position = UDim2.new(0, 14, 0.5, 0);
-		Size = UDim2.new(0, 216, 0, 24);
+		Size = UDim2.new(0, 224, 0, 32);
 		Visible = false;
 		ZIndex = 100;
 		Parent = ScreenGui;
 	});
-	Library:ApplyCorner(KeybindOuter, 3);
+	Library:ApplyCorner(KeybindOuter, 4);
 
 	local KeybindInner = Library:Create('Frame', {
 		BackgroundColor3 = Library.MainColor;
 		BorderColor3 = Library.OutlineColor;
 		BorderMode = Enum.BorderMode.Inset;
-		Size = UDim2.new(1, 0, 1, 0);
+		Position = UDim2.new(0, 1, 0, 1);
+		Size = UDim2.new(1, -2, 1, -2);
 		ZIndex = 101;
 		Parent = KeybindOuter;
 	});
-	Library:ApplyCorner(KeybindInner, 3);
-	Library:ApplyBorder(KeybindInner, 'OutlineColor', 1, 0.3);
+	Library:ApplyCorner(KeybindInner, 4);
+	Library:ApplyBorder(KeybindInner, 'OutlineColor', 1, 0.35);
 	Library:AddToRegistry(KeybindInner, { BackgroundColor3 = 'MainColor'; BorderColor3 = 'OutlineColor'; }, true);
 
-	local ColorFrame = Library:Create('Frame', {
+	local KeybindLeftRail = Library:Create('Frame', {
 		BackgroundColor3 = Library.AccentColor;
 		BorderSizePixel = 0;
-		Size = UDim2.new(1, 0, 0, 2);
+		Position = UDim2.new(0, 0, 0, 0);
+		Size = UDim2.new(0, 3, 1, 0);
+		ZIndex = 103;
+		Parent = KeybindInner;
+	});
+	Library:AddToRegistry(KeybindLeftRail, { BackgroundColor3 = 'AccentColor'; }, true);
+
+	local HeaderBar = Library:Create('Frame', {
+		BackgroundColor3 = Library.BackgroundColor;
+		BorderSizePixel = 0;
+		Position = UDim2.new(0, 3, 0, 0);
+		Size = UDim2.new(1, -3, 0, 27);
 		ZIndex = 102;
 		Parent = KeybindInner;
 	});
-	Library:AddToRegistry(ColorFrame, { BackgroundColor3 = 'AccentColor'; }, true);
+	Library:AddToRegistry(HeaderBar, { BackgroundColor3 = 'BackgroundColor'; }, true);
+
+	local HeaderDivider = Library:Create('Frame', {
+		BackgroundColor3 = Library.OutlineColor;
+		BackgroundTransparency = 0.45;
+		BorderSizePixel = 0;
+		Position = UDim2.new(0, 0, 1, -1);
+		Size = UDim2.new(1, 0, 0, 1);
+		ZIndex = 103;
+		Parent = HeaderBar;
+	});
+	Library:AddToRegistry(HeaderDivider, { BackgroundColor3 = 'OutlineColor'; }, true);
 
 	Library:CreateLabel({
-		Size = UDim2.new(1, 0, 0, 20);
-		Position = UDim2.fromOffset(8, 3);
+		Size = UDim2.new(1, -68, 1, 0);
+		Position = UDim2.fromOffset(10, 0);
 		TextXAlignment = Enum.TextXAlignment.Left;
-		Text = 'Keybinds';
+		TextSize = 14;
+		Text = 'BINDS';
 		ZIndex = 104;
-		Parent = KeybindInner;
+		Parent = HeaderBar;
+	}, true);
+
+	local BadgeOuter = Library:Create('Frame', {
+		AnchorPoint = Vector2.new(1, 0.5);
+		BackgroundColor3 = Library.ElevatedColor;
+		Position = UDim2.new(1, -8, 0.5, 0);
+		Size = UDim2.new(0, 48, 0, 17);
+		ZIndex = 104;
+		Parent = HeaderBar;
 	});
+	Library:ApplyCorner(BadgeOuter, 2);
+	Library:ApplyBorder(BadgeOuter, 'OutlineColor', 1, 0.45);
+	Library:AddToRegistry(BadgeOuter, { BackgroundColor3 = 'ElevatedColor'; }, true);
+
+	local KeybindCountLabel = Library:CreateLabel({
+		Size = UDim2.new(0.45, 0, 1, 0);
+		Position = UDim2.new(0, 2, 0, 0);
+		TextSize = 12;
+		Text = '0';
+		TextColor3 = Library.AccentColor;
+		ZIndex = 105;
+		Parent = BadgeOuter;
+	}, true);
+	Library:RemoveFromRegistry(KeybindCountLabel);
+	Library:AddToRegistry(KeybindCountLabel, { TextColor3 = 'AccentColor'; }, true);
+
+	Library:CreateLabel({
+		Size = UDim2.new(0.55, -2, 1, 0);
+		Position = UDim2.new(0.45, 0, 0, 0);
+		TextSize = 11;
+		Text = 'ON';
+		TextColor3 = Library.MutedTextColor;
+		ZIndex = 105;
+		Parent = BadgeOuter;
+	}, true);
 
 	local KeybindContainer = Library:Create('Frame', {
 		BackgroundTransparency = 1;
-		Size = UDim2.new(1, 0, 1, -22);
-		Position = UDim2.new(0, 0, 0, 22);
-		ZIndex = 1;
+		Size = UDim2.new(1, -6, 1, -30);
+		Position = UDim2.new(0, 5, 0, 29);
+		ZIndex = 102;
 		Parent = KeybindInner;
 	});
 
-	Library:Create('UIListLayout', { FillDirection = Enum.FillDirection.Vertical; SortOrder = Enum.SortOrder.LayoutOrder; Parent = KeybindContainer; });
-	Library:Create('UIPadding', { PaddingLeft = UDim.new(0, 8); Parent = KeybindContainer; });
+	Library:Create('UIListLayout', {
+		Padding = UDim.new(0, 4);
+		FillDirection = Enum.FillDirection.Vertical;
+		SortOrder = Enum.SortOrder.LayoutOrder;
+		Parent = KeybindContainer;
+	});
+	Library:Create('UIPadding', { PaddingTop = UDim.new(0, 4); Parent = KeybindContainer; });
 
 	Library.KeybindFrame = KeybindOuter;
 	Library.KeybindContainer = KeybindContainer;
-	Library:MakeDraggable(KeybindOuter, nil, false);
+	Library.KeybindCountLabel = KeybindCountLabel;
+	Library:MakeWireframeDraggable(KeybindOuter, 26, true);
 end;
 
 function Library:SetWatermarkVisibility(Bool) Library.Watermark.Visible = Bool; end;
