@@ -5019,6 +5019,9 @@ task.delay(1, function()
 end)
 
 
+--!native
+--!optimize 2
+
 local Lighting = game:GetService("Lighting")
 local SoundService = game:GetService("SoundService")
 local RunService = game:GetService("RunService")
@@ -5040,7 +5043,7 @@ _G.LightingSettings = _G.LightingSettings or {
     EnvironmentDiffuseScale = { Enabled = false, Value = 1 },
     EnvironmentSpecularScale = { Enabled = false, Value = 1 },
     ColorCorrection = { Enabled = false, Contrast = 0, Saturation = 0, Brightness = 0, TintColor = Color3.fromRGB(255, 255, 255) },
-    Bloom = { Enabled = false, Multiplier = 0.3, Threshold = 0.6, Size = 4 },
+    Bloom = { Enabled = false, Multiplier = 0.65, Threshold = 0.55, Size = 16 },
     Atmosphere = {
         Enabled = false,
         Density = 0.5,
@@ -5076,8 +5079,8 @@ _G.WeatherSettings = _G.WeatherSettings or {
     Intensity = 50,
     Color = Color3.fromRGB(255, 255, 255),
     ColorOverride = false,
-    Timescale = 5, 
-    Speed = 1,    
+    Timescale = 5,
+    Speed = 1,
     Lightning = false,
     LightningSound = false,
     LightningIntensity = 50,
@@ -5087,180 +5090,63 @@ _G.WeatherSettings = _G.WeatherSettings or {
 }
 
 local origvalues = {}
-local bloomOrigCache = {}
-local bloomTracked = {}
+local bloomOrigState = {} -- [BloomEffect] = { Enabled = bool, Intensity = num, Size = num, Threshold = num }
 local extraColorCorrection = nil
 local customSky = nil
 local curambientsound = nil
+local isApplyingEffects = false
 
 local WeatherTypes = {
-    "Snow",
-    "Rain",
-    "Heavy Rain",
-    "Ash",
-    "Embers",
-    "Confetti",
-    "Stars",
-    "Fireflies",
-    "Bubbles",
+    "Snow", "Rain", "Heavy Rain", "Ash", "Embers",
+    "Confetti", "Stars", "Fireflies", "Bubbles",
 }
 
 local WeatherConfigs = {
     Snow = {
-        Shape = Enum.PartType.Ball,
-        Color = Color3.fromRGB(245, 250, 255),
-        Material = Enum.Material.Snow,
-        Size = Vector3.new(0.32, 0.32, 0.32),
-        MinScale = 0.65,
-        MaxScale = 1.45,
-        Area = 200,
-        Height = 55,
-        Speed = 16,
-        Count = 150,
-        MaxDynamicBonus = 110,
-        Mode = "fall",
-        Drift = 18,
-        RotSpeed = 55,
-        Transparency = 0.08,
+        Shape = Enum.PartType.Ball, Color = Color3.fromRGB(245, 250, 255), Material = Enum.Material.Snow,
+        Size = Vector3.new(0.32, 0.32, 0.32), MinScale = 0.65, MaxScale = 1.45, Area = 200, Height = 55,
+        Speed = 16, Count = 150, MaxDynamicBonus = 110, Mode = "fall", Drift = 18, RotSpeed = 55, Transparency = 0.08,
     },
     Rain = {
-        Shape = Enum.PartType.Block,
-        Color = Color3.fromRGB(165, 205, 255),
-        Material = Enum.Material.Neon,
-        Size = Vector3.new(0.04, 3.4, 0.04),
-        MinScale = 0.85,
-        MaxScale = 1.25,
-        Area = 200,
-        Height = 55,
-        Speed = 125,
-        Count = 110,
-        MaxDynamicBonus = 100,
-        Mode = "fall",
-        Drift = 4,
-        RotSpeed = 0,
-        Transparency = 0.45,
+        Shape = Enum.PartType.Block, Color = Color3.fromRGB(165, 205, 255), Material = Enum.Material.Neon,
+        Size = Vector3.new(0.04, 3.4, 0.04), MinScale = 0.85, MaxScale = 1.25, Area = 200, Height = 55,
+        Speed = 125, Count = 110, MaxDynamicBonus = 100, Mode = "fall", Drift = 4, RotSpeed = 0, Transparency = 0.45,
     },
     ["Heavy Rain"] = {
-        Shape = Enum.PartType.Block,
-        Color = Color3.fromRGB(150, 195, 255),
-        Material = Enum.Material.Neon,
-        Size = Vector3.new(0.025, 4.2, 0.025),
-        MinScale = 0.9,
-        MaxScale = 1.3,
-        Area = 200,
-        Height = 60,
-        Speed = 160,
-        Count = 168,
-        MaxDynamicBonus = 140,
-        ClumpCount = 14,
-        ClumpSpread = 6.5,
-        Mode = "clump_fall",
-        Drift = 10,
-        RotSpeed = 0,
-        Transparency = 0.35,
+        Shape = Enum.PartType.Block, Color = Color3.fromRGB(150, 195, 255), Material = Enum.Material.Neon,
+        Size = Vector3.new(0.025, 4.2, 0.025), MinScale = 0.9, MaxScale = 1.3, Area = 200, Height = 60,
+        Speed = 160, Count = 168, MaxDynamicBonus = 140, ClumpCount = 14, ClumpSpread = 6.5,
+        Mode = "clump_fall", Drift = 10, RotSpeed = 0, Transparency = 0.35,
     },
     Ash = {
-        Shape = Enum.PartType.Block,
-        Color = Color3.fromRGB(72, 72, 76),
-        Material = Enum.Material.SmoothPlastic,
-        Size = Vector3.new(0.28, 0.06, 0.28),
-        MinScale = 0.7,
-        MaxScale = 1.4,
-        Area = 180,
-        Height = 45,
-        Speed = 9,
-        Count = 105,
-        MaxDynamicBonus = 80,
-        Mode = "fall",
-        Drift = 28,
-        RotSpeed = 75,
-        Transparency = 0.2,
+        Shape = Enum.PartType.Block, Color = Color3.fromRGB(72, 72, 76), Material = Enum.Material.SmoothPlastic,
+        Size = Vector3.new(0.28, 0.06, 0.28), MinScale = 0.7, MaxScale = 1.4, Area = 180, Height = 45,
+        Speed = 9, Count = 105, MaxDynamicBonus = 80, Mode = "fall", Drift = 28, RotSpeed = 75, Transparency = 0.2,
     },
     Embers = {
-        Shape = Enum.PartType.Ball,
-        Color = Color3.fromRGB(255, 125, 35),
-        Material = Enum.Material.Neon,
-        Size = Vector3.new(0.26, 0.26, 0.26),
-        MinScale = 0.65,
-        MaxScale = 1.35,
-        Area = 160,
-        Height = 42,
-        Speed = -22,
-        Count = 85,
-        MaxDynamicBonus = 70,
-        Mode = "rise",
-        Drift = 24,
-        RotSpeed = 40,
-        Transparency = 0.05,
+        Shape = Enum.PartType.Ball, Color = Color3.fromRGB(255, 125, 35), Material = Enum.Material.Neon,
+        Size = Vector3.new(0.26, 0.26, 0.26), MinScale = 0.65, MaxScale = 1.35, Area = 160, Height = 42,
+        Speed = 22, Count = 85, MaxDynamicBonus = 70, Mode = "rise", Drift = 24, RotSpeed = 40, Transparency = 0.05,
     },
     Confetti = {
-        Shape = Enum.PartType.Block,
-        Color = Color3.fromRGB(255, 110, 205),
-        Material = Enum.Material.SmoothPlastic,
-        Size = Vector3.new(0.55, 0.05, 0.35),
-        MinScale = 0.8,
-        MaxScale = 1.35,
-        Area = 200,
-        Height = 55,
-        Speed = 24,
-        Count = 120,
-        MaxDynamicBonus = 90,
-        Mode = "fall",
-        Drift = 34,
-        RotSpeed = 520,
-        Transparency = 0,
-        RainbowColor = true,
+        Shape = Enum.PartType.Block, Color = Color3.fromRGB(255, 110, 205), Material = Enum.Material.SmoothPlastic,
+        Size = Vector3.new(0.55, 0.05, 0.35), MinScale = 0.8, MaxScale = 1.35, Area = 200, Height = 55,
+        Speed = 24, Count = 120, MaxDynamicBonus = 90, Mode = "fall", Drift = 34, RotSpeed = 520, Transparency = 0, RainbowColor = true,
     },
     Stars = {
-        Shape = Enum.PartType.Ball,
-        Color = Color3.fromRGB(255, 255, 225),
-        Material = Enum.Material.Neon,
-        Size = Vector3.new(0.25, 0.25, 0.25),
-        MinScale = 0.6,
-        MaxScale = 1.4,
-        Area = 250,
-        Height = 60,
-        Speed = 4,
-        Count = 65,
-        MaxDynamicBonus = 50,
-        Mode = "float",
-        Drift = 10,
-        RotSpeed = 25,
-        Transparency = 0,
+        Shape = Enum.PartType.Ball, Color = Color3.fromRGB(255, 255, 225), Material = Enum.Material.Neon,
+        Size = Vector3.new(0.25, 0.25, 0.25), MinScale = 0.6, MaxScale = 1.4, Area = 250, Height = 60,
+        Speed = 4, Count = 65, MaxDynamicBonus = 50, Mode = "float", Drift = 10, RotSpeed = 25, Transparency = 0,
     },
     Fireflies = {
-        Shape = Enum.PartType.Ball,
-        Color = Color3.fromRGB(235, 255, 95),
-        Material = Enum.Material.Neon,
-        Size = Vector3.new(0.38, 0.38, 0.38),
-        MinScale = 0.7,
-        MaxScale = 1.3,
-        Area = 180,
-        Height = 35,
-        Speed = 6,
-        Count = 55,
-        MaxDynamicBonus = 45,
-        Mode = "float",
-        Drift = 32,
-        RotSpeed = 15,
-        Transparency = 0.05,
+        Shape = Enum.PartType.Ball, Color = Color3.fromRGB(235, 255, 95), Material = Enum.Material.Neon,
+        Size = Vector3.new(0.38, 0.38, 0.38), MinScale = 0.7, MaxScale = 1.3, Area = 180, Height = 35,
+        Speed = 6, Count = 55, MaxDynamicBonus = 45, Mode = "float", Drift = 32, RotSpeed = 15, Transparency = 0.05,
     },
     Bubbles = {
-        Shape = Enum.PartType.Ball,
-        Color = Color3.fromRGB(185, 225, 255),
-        Material = Enum.Material.Glass,
-        Size = Vector3.new(0.85, 0.85, 0.85),
-        MinScale = 0.6,
-        MaxScale = 1.5,
-        Area = 180,
-        Height = 45,
-        Speed = -14,
-        Count = 75,
-        MaxDynamicBonus = 60,
-        Mode = "rise",
-        Drift = 22,
-        RotSpeed = 25,
-        Transparency = 0.42,
+        Shape = Enum.PartType.Ball, Color = Color3.fromRGB(185, 225, 255), Material = Enum.Material.Glass,
+        Size = Vector3.new(0.85, 0.85, 0.85), MinScale = 0.6, MaxScale = 1.5, Area = 180, Height = 45,
+        Speed = 14, Count = 75, MaxDynamicBonus = 60, Mode = "rise", Drift = 22, RotSpeed = 25, Transparency = 0.42,
     },
 }
 
@@ -5269,6 +5155,7 @@ local WeatherConnection = nil
 local WeatherParticles = {}
 local WeatherParticleData = {}
 local LightningActive = false
+local LightningToken = 0
 
 local LightningSoundIds = {
     "rbxassetid://9120019837",
@@ -5279,10 +5166,7 @@ local LightningSoundIds = {
 
 local function playLightningHitSound(distanceStuds)
     if not _G.WeatherSettings.LightningSound then return end
-
-    local baseVol = tonumber(_G.WeatherSettings.LightningSoundVolume)
-    if baseVol == nil then baseVol = 2.0 end
-    baseVol = math.clamp(baseVol, 0, 10)
+    local baseVol = math.clamp(tonumber(_G.WeatherSettings.LightningSoundVolume) or 2.0, 0, 10)
     if baseVol <= 0 then return end
 
     local sound = Instance.new("Sound")
@@ -5295,16 +5179,11 @@ local function playLightningHitSound(distanceStuds)
     sound.Parent = SoundService
     sound:Play()
 
-    sound.Ended:Connect(function()
-        if sound and sound.Parent then
-            sound:Destroy()
-        end
+    sound.Ended:Once(function()
+        if sound.Parent then sound:Destroy() end
     end)
-
     task.delay(18, function()
-        if sound and sound.Parent then
-            sound:Destroy()
-        end
+        if sound.Parent then sound:Destroy() end
     end)
 end
 
@@ -5322,7 +5201,7 @@ local function refreshWeatherColors()
     local preset = WeatherConfigs[_G.WeatherSettings.Type]
     if not preset then return end
     for _, part in ipairs(WeatherParticles) do
-        if part and part.Parent then
+        if part.Parent then
             part.Color = getEffectiveWeatherColor(preset)
         end
     end
@@ -5330,6 +5209,7 @@ end
 
 local function clearWeather()
     LightningActive = false
+    LightningToken += 1
     if WeatherConnection then
         WeatherConnection:Disconnect()
         WeatherConnection = nil
@@ -5348,8 +5228,8 @@ local function getScreenGroundTarget()
     local cam = Workspace.CurrentCamera
     local char = Players.LocalPlayer and Players.LocalPlayer.Character
     local root = char and char:FindFirstChild("HumanoidRootPart")
+    local anchorPos = (root and root.Position) or (cam and cam.CFrame.Position) or Vector3.zero
 
-    local anchorPos = root and root.Position or (cam and cam.CFrame.Position) or Vector3.new(0, 0, 0)
     local rayParams = RaycastParams.new()
     rayParams.FilterType = Enum.RaycastFilterType.Exclude
     local filterList = {}
@@ -5362,45 +5242,28 @@ local function getScreenGroundTarget()
 
     if cam then
         local flatLook = Vector3.new(cam.CFrame.LookVector.X, 0, cam.CFrame.LookVector.Z)
-        if flatLook.Magnitude < 0.001 then
-            flatLook = Vector3.new(0, 0, -1)
-        else
-            flatLook = flatLook.Unit
-        end
+        flatLook = flatLook.Magnitude > 0.001 and flatLook.Unit or Vector3.new(0, 0, -1)
         local flatRight = Vector3.new(-flatLook.Z, 0, flatLook.X)
-
         local yawOffset = math.rad(math.random(-36, 36))
-        local cosY = math.cos(yawOffset)
-        local sinY = math.sin(yawOffset)
-        local dirXZ = (flatLook * cosY + flatRight * sinY).Unit
-
-        local baseOrigin = Vector3.new(anchorPos.X, anchorPos.Y, anchorPos.Z)
-        local desiredPoint = baseOrigin + dirXZ * targetDist
+        local dirXZ = (flatLook * math.cos(yawOffset) + flatRight * math.sin(yawOffset)).Unit
+        local desiredPoint = anchorPos + dirXZ * targetDist
 
         local vp = cam.ViewportSize
-        local screenX = math.random(math.floor(vp.X * 0.2), math.floor(vp.X * 0.8))
-        local screenY = math.random(math.floor(vp.Y * 0.2), math.floor(vp.Y * 0.72))
-        local unitRay = cam:ViewportPointToRay(screenX, screenY)
+        local unitRay = cam:ViewportPointToRay(
+            math.random(math.floor(vp.X * 0.2), math.floor(vp.X * 0.8)),
+            math.random(math.floor(vp.Y * 0.2), math.floor(vp.Y * 0.72))
+        )
         local screenHit = Workspace:Raycast(unitRay.Origin, unitRay.Direction * 220, rayParams)
         if screenHit then
-            local deltaXZ = Vector3.new(screenHit.Position.X - baseOrigin.X, 0, screenHit.Position.Z - baseOrigin.Z)
-            local hitDist = deltaXZ.Magnitude
-            if hitDist >= 50 and hitDist <= 150 then
-                desiredPoint = screenHit.Position
-            elseif hitDist > 1 then
-                local clampedDist = math.clamp(hitDist, 50, 150)
-                desiredPoint = baseOrigin + deltaXZ.Unit * clampedDist
+            local deltaXZ = Vector3.new(screenHit.Position.X - anchorPos.X, 0, screenHit.Position.Z - anchorPos.Z)
+            if deltaXZ.Magnitude > 1 then
+                desiredPoint = anchorPos + deltaXZ.Unit * math.clamp(deltaXZ.Magnitude, 50, 150)
             end
         end
-
         candidateXZ = desiredPoint
     end
 
-    local skyProbeOrigin = Vector3.new(
-        candidateXZ.X,
-        math.max(candidateXZ.Y + 95, anchorPos.Y + 75),
-        candidateXZ.Z
-    )
+    local skyProbeOrigin = Vector3.new(candidateXZ.X, math.max(candidateXZ.Y + 95, anchorPos.Y + 75), candidateXZ.Z)
     local groundHit = Workspace:Raycast(skyProbeOrigin, Vector3.new(0, -260, 0), rayParams)
     local groundPos = groundHit and groundHit.Position or Vector3.new(candidateXZ.X, anchorPos.Y - 3, candidateXZ.Z)
 
@@ -5409,13 +5272,8 @@ local function getScreenGroundTarget()
     if currentXZDist < 50 or currentXZDist > 150 then
         local dir = currentXZDist > 0.001 and offsetXZ.Unit or Vector3.new(0, 0, -1)
         local enforcedDist = math.clamp(currentXZDist, 50, 150)
-        local newX = anchorPos.X + dir.X * enforcedDist
-        local newZ = anchorPos.Z + dir.Z * enforcedDist
-        local reHit = Workspace:Raycast(
-            Vector3.new(newX, math.max(groundPos.Y + 95, anchorPos.Y + 75), newZ),
-            Vector3.new(0, -260, 0),
-            rayParams
-        )
+        local newX, newZ = anchorPos.X + dir.X * enforcedDist, anchorPos.Z + dir.Z * enforcedDist
+        local reHit = Workspace:Raycast(Vector3.new(newX, math.max(groundPos.Y + 95, anchorPos.Y + 75), newZ), Vector3.new(0, -260, 0), rayParams)
         groundPos = reHit and reHit.Position or Vector3.new(newX, groundPos.Y, newZ)
     end
 
@@ -5441,30 +5299,22 @@ local function createBoltSegment(parent, p1, p2, thickness, color, transparency)
     seg.Size = Vector3.new(thickness, thickness, dist)
     seg.CFrame = CFrame.lookAt((p1 + p2) * 0.5, p2)
     seg.Parent = parent
-    return seg
 end
 
 local function createForkedChannel(parent, originPt, targetPt, stepCount, jitterScale, coreColor, outlineColor, baseCoreThick, baseOutlineThick)
     local pts = { originPt }
     for i = 1, stepCount - 1 do
         local alpha = i / stepCount
-        local lerpPt = originPt:Lerp(targetPt, alpha)
         local envelope = math.sin(alpha * math.pi) * 0.75 + 0.25
         local mag = jitterScale * envelope
-        local offset = Vector3.new(
-            (math.random() - 0.5) * 2 * mag,
-            (math.random() - 0.5) * 1.6,
-            (math.random() - 0.5) * 2 * mag
-        )
-        table.insert(pts, lerpPt + offset)
+        local offset = Vector3.new((math.random() - 0.5) * 2 * mag, (math.random() - 0.5) * 1.6, (math.random() - 0.5) * 2 * mag)
+        table.insert(pts, originPt:Lerp(targetPt, alpha) + offset)
     end
     table.insert(pts, targetPt)
 
     for idx = 1, #pts - 1 do
-        local a = pts[idx]
-        local b = pts[idx + 1]
-        createBoltSegment(parent, a, b, baseCoreThick, coreColor, 0)
-        createBoltSegment(parent, a, b, baseOutlineThick, outlineColor, 0.52)
+        createBoltSegment(parent, pts[idx], pts[idx + 1], baseCoreThick, coreColor, 0)
+        createBoltSegment(parent, pts[idx], pts[idx + 1], baseOutlineThick, outlineColor, 0.52)
     end
     return pts
 end
@@ -5481,15 +5331,9 @@ local function spawnRealisticLightningStrike()
     end
 
     local intensityPct = math.clamp(tonumber(_G.WeatherSettings.LightningIntensity) or 50, 1, 100)
-    local intScale = intensityPct / 50 
-
+    local intScale = intensityPct / 50
     local groundPos, strikeDist = getScreenGroundTarget()
-    local topY = groundPos.Y + math.random(75, 105)
-    local startPos = Vector3.new(
-        groundPos.X + math.random(-16, 16),
-        topY,
-        groundPos.Z + math.random(-16, 16)
-    )
+    local startPos = Vector3.new(groundPos.X + math.random(-16, 16), groundPos.Y + math.random(75, 105), groundPos.Z + math.random(-16, 16))
 
     local boltModel = Instance.new("Model")
     boltModel.Name = "LightningStrike"
@@ -5497,44 +5341,22 @@ local function spawnRealisticLightningStrike()
 
     local coreColor = _G.WeatherSettings.LightningColor or Color3.fromRGB(220, 238, 255)
     local outlineColor = _G.WeatherSettings.LightningOutlineColor or Color3.fromRGB(90, 165, 255)
-
     local coreThick = math.clamp(0.26 * (0.55 + intScale * 0.45), 0.1, 0.65)
     local outlineThick = math.clamp(0.92 * (0.5 + intScale * 0.5), 0.3, 2.2)
     local jitterMag = 5.2 * math.clamp(0.65 + intScale * 0.35, 0.5, 1.5)
 
-    local mainPoints = createForkedChannel(
-        boltModel,
-        startPos,
-        groundPos,
-        math.random(15, 20),
-        jitterMag,
-        coreColor,
-        outlineColor,
-        coreThick,
-        outlineThick
-    )
+    local mainPoints = createForkedChannel(boltModel, startPos, groundPos, math.random(15, 20), jitterMag, coreColor, outlineColor, coreThick, outlineThick)
 
     local branchChance = math.clamp(0.36 * intScale, 0.05, 0.72)
     for idx = 2, #mainPoints - 2 do
-        local a = mainPoints[idx]
         if math.random() < branchChance then
-            local branchDir = Vector3.new(
+            local a = mainPoints[idx]
+            local branchEnd = a + Vector3.new(
                 (math.random() - 0.5) * (18 * math.clamp(0.7 + intScale * 0.3, 0.6, 1.4)),
                 -math.random(8, 18),
                 (math.random() - 0.5) * (18 * math.clamp(0.7 + intScale * 0.3, 0.6, 1.4))
             )
-            local branchEnd = a + branchDir
-            createForkedChannel(
-                boltModel,
-                a,
-                branchEnd,
-                math.random(4, 7),
-                2.2 * math.clamp(0.7 + intScale * 0.3, 0.6, 1.4),
-                coreColor,
-                outlineColor,
-                coreThick * 0.5,
-                outlineThick * 0.52
-            )
+            createForkedChannel(boltModel, a, branchEnd, math.random(4, 7), 2.2 * math.clamp(0.7 + intScale * 0.3, 0.6, 1.4), coreColor, outlineColor, coreThick * 0.5, outlineThick * 0.52)
         end
     end
 
@@ -5546,7 +5368,7 @@ local function spawnRealisticLightningStrike()
     impactAnchor.CanTouch = false
     impactAnchor.CastShadow = false
     impactAnchor.Transparency = 1
-    impactAnchor.Size = Vector3.new(1, 1, 1)
+    impactAnchor.Size = Vector3.one
     impactAnchor.Position = groundPos + Vector3.new(0, 0.35, 0)
     impactAnchor.Parent = boltModel
 
@@ -5592,9 +5414,10 @@ local function spawnRealisticLightningStrike()
         local angle = math.random() * math.pi * 2
         local speed = math.random(12, 24) * math.clamp(0.75 + intScale * 0.25, 0.6, 1.4)
         local vel = Vector3.new(math.cos(angle) * speed, math.random(8, 18), math.sin(angle) * speed)
-        spark.CFrame = CFrame.lookAt(groundPos + Vector3.new(0, 0.3, 0), groundPos + Vector3.new(0, 0.3, 0) + vel)
+        local origin = groundPos + Vector3.new(0, 0.3, 0)
+        spark.CFrame = CFrame.lookAt(origin, origin + vel)
         spark.Parent = boltModel
-        table.insert(sparks, { part = spark, vel = vel, pos = groundPos + Vector3.new(0, 0.3, 0) })
+        table.insert(sparks, { part = spark, vel = vel, pos = origin })
     end
 
     task.spawn(function()
@@ -5628,38 +5451,37 @@ local function spawnRealisticLightningStrike()
             flashLight.Brightness = math.max(0, reflashBrightness * (1 - t))
 
             for _, s in ipairs(sparks) do
-                if s.part and s.part.Parent then
-                    local nextPos = s.pos + s.vel * elapsed + Vector3.new(0, -28 * (elapsed ^ 2), 0)
-                    s.part.Position = nextPos
+                if s.part.Parent then
+                    s.part.Position = s.pos + s.vel * elapsed + Vector3.new(0, -28 * (elapsed ^ 2), 0)
                     s.part.Transparency = math.min(1, t * 1.1)
                 end
             end
             task.wait()
         end
-
-        if boltModel and boltModel.Parent then
-            boltModel:Destroy()
-        end
+        if boltModel.Parent then boltModel:Destroy() end
     end)
 end
 
 local function startLightningLoop()
     if LightningActive then return end
     LightningActive = true
+    LightningToken += 1
+    local token = LightningToken
 
     task.spawn(function()
-        while _G.WeatherSettings.Lightning and LightningActive do
+        while _G.WeatherSettings.Lightning and LightningActive and LightningToken == token do
             local waitTime = math.random(22, 55) / 10
             local elapsed = 0
-            while elapsed < waitTime and _G.WeatherSettings.Lightning and LightningActive do
-                local step = task.wait(0.1)
-                elapsed += step
+            while elapsed < waitTime and _G.WeatherSettings.Lightning and LightningActive and LightningToken == token do
+                elapsed += task.wait(0.1)
             end
-            if _G.WeatherSettings.Lightning and LightningActive then
+            if _G.WeatherSettings.Lightning and LightningActive and LightningToken == token then
                 spawnRealisticLightningStrike()
             end
         end
-        LightningActive = false
+        if LightningToken == token then
+            LightningActive = false
+        end
     end)
 end
 
@@ -5673,30 +5495,21 @@ local function sampleClumpOrigin(area, clumpCount, clumpSpread, forwardDir, forw
     if forwardDir and forwardBias and forwardBias > 0 then
         local fwdDist = math.random(8, math.floor(area * 0.45)) * forwardBias
         local sideSpread = (math.random() - 0.5) * (area * 0.35)
-        local rightX = -forwardDir.Z
-        local rightZ = forwardDir.X
+        local rightX, rightZ = -forwardDir.Z, forwardDir.X
         anchorX = forwardDir.X * fwdDist + rightX * sideSpread
         anchorZ = forwardDir.Z * fwdDist + rightZ * sideSpread
     end
-
-    local cx = anchorX + (math.random() - math.random()) * spread
-    local cz = anchorZ + (math.random() - math.random()) * spread
-    return cx, cz
+    return anchorX + (math.random() - math.random()) * spread, anchorZ + (math.random() - math.random()) * spread
 end
 
 local function sampleFrontOrigin(area, forwardDir)
     local dist = math.random(10, math.max(15, math.floor(area * 0.48)))
     local spread = (math.random() - 0.5) * (area * 0.42)
-    local rightX = -forwardDir.Z
-    local rightZ = forwardDir.X
-    return forwardDir.X * dist + rightX * spread, forwardDir.Z * dist + rightZ * spread
+    return forwardDir.X * dist + (-forwardDir.Z) * spread, forwardDir.Z * dist + forwardDir.X * spread
 end
 
 local function createWeatherParticle(index, preset, folder, activeHeight)
-    local minScale = preset.MinScale or 1
-    local maxScale = preset.MaxScale or 1
-    local scale = minScale + math.random() * (maxScale - minScale)
-
+    local scale = (preset.MinScale or 1) + math.random() * ((preset.MaxScale or 1) - (preset.MinScale or 1))
     local part = Instance.new("Part")
     part.Name = "Particle_" .. index
     part.Shape = preset.Shape or Enum.PartType.Block
@@ -5718,7 +5531,6 @@ local function createWeatherParticle(index, preset, folder, activeHeight)
         rot = math.random(0, 360),
         phase = math.random() * math.pi * 2,
         speedJitter = 0.85 + math.random() * 0.3,
-        isDynamicFront = false,
     }
 end
 
@@ -5727,77 +5539,49 @@ local function getPlayerMotionContext(lastPos, dt)
     local root = char and char:FindFirstChild("HumanoidRootPart")
     local cam = Workspace.CurrentCamera
 
-    local pos = root and root.Position or (cam and cam.CFrame.Position) or Vector3.new(0, 0, 0)
+    local pos = (root and root.Position) or (cam and cam.CFrame.Position) or Vector3.zero
     local moveVec = Vector3.zero
     if lastPos and dt > 0 then
         local delta = pos - lastPos
         moveVec = Vector3.new(delta.X, 0, delta.Z) / dt
     end
 
-    local speedMag = moveVec.Magnitude
     local lookXZ = Vector3.new(0, 0, -1)
     if cam then
-        local cfLook = cam.CFrame.LookVector
-        local flat = Vector3.new(cfLook.X, 0, cfLook.Z)
-        if flat.Magnitude > 0.001 then
-            lookXZ = flat.Unit
-        end
+        local flat = Vector3.new(cam.CFrame.LookVector.X, 0, cam.CFrame.LookVector.Z)
+        if flat.Magnitude > 0.001 then lookXZ = flat.Unit end
     elseif root then
-        local rLook = root.CFrame.LookVector
-        local flat = Vector3.new(rLook.X, 0, rLook.Z)
-        if flat.Magnitude > 0.001 then
-            lookXZ = flat.Unit
-        end
+        local flat = Vector3.new(root.CFrame.LookVector.X, 0, root.CFrame.LookVector.Z)
+        if flat.Magnitude > 0.001 then lookXZ = flat.Unit end
     end
 
     local forwardDir = lookXZ
+    local speedMag = moveVec.Magnitude
     if speedMag > 2 then
-        local velDir = moveVec.Unit
-        local blended = (lookXZ * 0.55 + velDir * 0.45)
-        if blended.Magnitude > 0.001 then
-            forwardDir = blended.Unit
-        end
+        local blended = lookXZ * 0.55 + moveVec.Unit * 0.45
+        if blended.Magnitude > 0.001 then forwardDir = blended.Unit end
     end
-
-    local moveFactor = math.clamp(speedMag / 24, 0, 1)
-    return pos, forwardDir, moveFactor
+    return pos, forwardDir, math.clamp(speedMag / 24, 0, 1)
 end
 
 local function applyWeather()
     local keepLightning = _G.WeatherSettings.Lightning
-    local keepLightningSound = _G.WeatherSettings.LightningSound
-    local keepLightningIntensity = _G.WeatherSettings.LightningIntensity
-    local keepLightningSoundVolume = _G.WeatherSettings.LightningSoundVolume
-    local keepLightningColor = _G.WeatherSettings.LightningColor
-    local keepLightningOutlineColor = _G.WeatherSettings.LightningOutlineColor
     clearWeather()
     _G.WeatherSettings.Lightning = keepLightning
-    _G.WeatherSettings.LightningSound = keepLightningSound
-    _G.WeatherSettings.LightningIntensity = keepLightningIntensity
-    _G.WeatherSettings.LightningSoundVolume = keepLightningSoundVolume
-    _G.WeatherSettings.LightningColor = keepLightningColor
-    _G.WeatherSettings.LightningOutlineColor = keepLightningOutlineColor
-    if _G.WeatherSettings.Lightning then
-        startLightningLoop()
-    end
+    if keepLightning then startLightningLoop() end
 
-    if not _G.WeatherSettings.Enabled then return end
-    if _G.WeatherSettings.Type == "None" then return end
-
+    if not _G.WeatherSettings.Enabled or _G.WeatherSettings.Type == "None" then return end
     local preset = WeatherConfigs[_G.WeatherSettings.Type]
     if not preset then return end
 
-    local intMul = (_G.WeatherSettings.Intensity or 50) / 50
+    local intMul = (tonumber(_G.WeatherSettings.Intensity) or 50) / 50
     local baseCount = math.max(1, math.floor(preset.Count * intMul))
     local maxBonus = math.floor((preset.MaxDynamicBonus or 80) * intMul)
     local totalPool = baseCount + maxBonus
     local area = preset.Area
 
-    local timescale = math.clamp(tonumber(_G.WeatherSettings.Timescale) or 5, 1, 5)
-    local scaleFactor = timescale / 5
+    local scaleFactor = math.clamp(tonumber(_G.WeatherSettings.Timescale) or 5, 1, 5) / 5
     local activeHeight = math.max(5, preset.Height * scaleFactor)
-
-    local baseSpeed = preset.Speed
     local mode = preset.Mode
 
     local folder = Instance.new("Folder")
@@ -5805,8 +5589,7 @@ local function applyWeather()
     folder.Parent = Workspace
     WeatherFolder = folder
 
-    local particles = {}
-    local data = {}
+    local particles, data = table.create(totalPool), table.create(totalPool)
     local initPos, initForward = getPlayerMotionContext(nil, 0)
 
     for i = 1, totalPool do
@@ -5820,39 +5603,31 @@ local function applyWeather()
             end
             part.Position = Vector3.new(initPos.X + d.x, initPos.Y + d.y, initPos.Z + d.z)
         else
-            d.isDynamicFront = true
             d.x, d.z = sampleFrontOrigin(area, initForward)
             part.Position = Vector3.new(initPos.X + d.x, initPos.Y + d.y, initPos.Z + d.z)
             part.Transparency = 1
         end
-
-        particles[i] = part
-        data[i] = d
+        particles[i], data[i] = part, d
     end
 
-    WeatherParticles = particles
-    WeatherParticleData = data
-
-    local lastTrackedPos = initPos
-    local smoothedMoveFactor = 0
+    WeatherParticles, WeatherParticleData = particles, data
+    local lastTrackedPos, smoothedMoveFactor = initPos, 0
 
     WeatherConnection = RunService.RenderStepped:Connect(function(dt)
         if not WeatherFolder or not WeatherFolder.Parent then
-            if WeatherConnection then WeatherConnection:Disconnect() end
+            if WeatherConnection then WeatherConnection:Disconnect() WeatherConnection = nil end
             return
         end
 
-        local currentScale = math.clamp(tonumber(_G.WeatherSettings.Timescale) or 5, 1, 5) / 5
-        local currentHeight = math.max(5, preset.Height * currentScale)
+        local currentHeight = math.max(5, preset.Height * (math.clamp(tonumber(_G.WeatherSettings.Timescale) or 5, 1, 5) / 5))
         local speedMult = tonumber(_G.WeatherSettings.Speed) or 1
         local rootPos, forwardDir, rawMoveFactor = getPlayerMotionContext(lastTrackedPos, dt)
         lastTrackedPos = rootPos
 
-        smoothedMoveFactor = smoothedMoveFactor + (rawMoveFactor - smoothedMoveFactor) * math.clamp(dt * 8, 0, 1)
-        local activeDynamicCount = math.floor(maxBonus * smoothedMoveFactor)
-        local activeLimit = baseCount + activeDynamicCount
+        smoothedMoveFactor += (rawMoveFactor - smoothedMoveFactor) * math.clamp(dt * 8, 0, 1)
+        local activeLimit = baseCount + math.floor(maxBonus * smoothedMoveFactor)
 
-        local now = tick()
+        local now = os.clock()
         local driftAmp = (preset.Drift and preset.Drift > 0) and (preset.Drift * speedMult * dt) or 0
         local rotStep = (preset.RotSpeed and preset.RotSpeed > 0) and (preset.RotSpeed * speedMult * dt) or 0
         local baseTrans = preset.Transparency or 0
@@ -5860,18 +5635,11 @@ local function applyWeather()
         for i, drop in ipairs(particles) do
             if not drop.Parent then continue end
             local d = data[i]
-            if not d then continue end
-
             local isExtraSlot = i > baseCount
-            local isActive = (not isExtraSlot) or (i <= activeLimit)
-
-            if not isActive then
-                if drop.Transparency ~= 1 then
-                    drop.Transparency = 1
-                end
+            if isExtraSlot and i > activeLimit then
+                if drop.Transparency ~= 1 then drop.Transparency = 1 end
                 continue
             end
-
             if isExtraSlot and drop.Transparency == 1 then
                 if mode == "clump_fall" then
                     d.x, d.z = sampleClumpOrigin(area, preset.ClumpCount, preset.ClumpSpread, forwardDir, 0.85)
@@ -5882,44 +5650,34 @@ local function applyWeather()
                 drop.Transparency = baseTrans
             end
 
-            local dtSpeed = baseSpeed * d.speedJitter * speedMult * dt
-
+            local dtSpeed = preset.Speed * d.speedJitter * speedMult * dt
             if mode == "fall" then
-                d.y = d.y - dtSpeed
+                d.y -= dtSpeed
                 if driftAmp > 0 then
-                    d.x = d.x + math.sin(now * 1.4 + d.phase) * driftAmp
-                    d.z = d.z + math.cos(now * 1.1 + d.phase) * driftAmp * 0.35
+                    d.x += math.sin(now * 1.4 + d.phase) * driftAmp
+                    d.z += math.cos(now * 1.1 + d.phase) * driftAmp * 0.35
                 end
             elseif mode == "clump_fall" then
-                d.y = d.y - dtSpeed
+                d.y -= dtSpeed
                 if driftAmp > 0 then
                     local gust = math.sin(now * 1.8 + d.phase * 0.5) * driftAmp * 0.55
-                    d.x = d.x + gust
-                    d.z = d.z + gust * 0.4
+                    d.x += gust
+                    d.z += gust * 0.4
                 end
             elseif mode == "rise" then
-                d.y = d.y - dtSpeed
+                d.y += dtSpeed
                 if driftAmp > 0 then
-                    d.x = d.x + math.sin(now * 1.5 + d.phase) * driftAmp * 0.7
-                    d.z = d.z + math.cos(now * 1.2 + d.phase) * driftAmp * 0.5
+                    d.x += math.sin(now * 1.5 + d.phase) * driftAmp * 0.7
+                    d.z += math.cos(now * 1.2 + d.phase) * driftAmp * 0.5
                 end
             elseif mode == "float" then
-                d.x = d.x + math.sin(now * 0.85 + d.phase) * 5.5 * speedMult * dt
-                d.z = d.z + math.cos(now * 0.65 + d.phase) * 5.5 * speedMult * dt
-                d.y = d.y + math.sin(now * 0.5 + d.phase) * 2.2 * speedMult * dt
+                d.x += math.sin(now * 0.85 + d.phase) * 5.5 * speedMult * dt
+                d.z += math.cos(now * 0.65 + d.phase) * 5.5 * speedMult * dt
+                d.y += math.sin(now * 0.5 + d.phase) * 2.2 * speedMult * dt
             end
 
-            if d.y > currentHeight then
-                d.y = currentHeight
-            end
-
-            local reset = false
-            if (mode == "fall" or mode == "clump_fall") and d.y < -10 then
-                reset = true
-            elseif mode == "rise" and d.y > currentHeight then
-                reset = true
-            end
-
+            d.y = math.clamp(d.y, -12, currentHeight + 12)
+            local reset = ((mode == "fall" or mode == "clump_fall") and d.y < -10) or (mode == "rise" and d.y > currentHeight)
             if reset then
                 if isExtraSlot and smoothedMoveFactor > 0.08 then
                     if mode == "clump_fall" then
@@ -5933,22 +5691,15 @@ local function applyWeather()
                     d.x = math.random(-area / 2, area / 2)
                     d.z = math.random(-area / 2, area / 2)
                 end
-
-                if mode == "fall" or mode == "clump_fall" then
-                    d.y = currentHeight
-                elseif mode == "rise" then
-                    d.y = 0
-                else
-                    d.y = math.random(0, math.max(1, math.floor(currentHeight)))
-                end
+                d.y = (mode == "rise") and 0 or ((mode == "float") and math.random(0, math.max(1, math.floor(currentHeight))) or currentHeight)
             end
 
-            drop.Position = Vector3.new(rootPos.X + d.x, rootPos.Y + d.y, rootPos.Z + d.z)
-
+            local pos = Vector3.new(rootPos.X + d.x, rootPos.Y + d.y, rootPos.Z + d.z)
             if rotStep > 0 then
-                d.rot = d.rot + rotStep
-                drop.CFrame = CFrame.new(drop.Position)
-                    * CFrame.Angles(math.rad(d.rot), math.rad(d.rot * 0.7), math.rad(d.rot * 0.5))
+                d.rot += rotStep
+                drop.CFrame = CFrame.new(pos) * CFrame.Angles(math.rad(d.rot), math.rad(d.rot * 0.7), math.rad(d.rot * 0.5))
+            else
+                drop.Position = pos
             end
         end
     end)
@@ -6014,7 +5765,7 @@ local function storeorigvalues()
     origvalues.FogEnd = Lighting.FogEnd
     origvalues.EnvironmentDiffuseScale = Lighting.EnvironmentDiffuseScale
     origvalues.EnvironmentSpecularScale = Lighting.EnvironmentSpecularScale
-    
+
     local existingAtmo = Lighting:FindFirstChildOfClass("Atmosphere")
     if existingAtmo then
         origvalues.Atmosphere = {
@@ -6023,7 +5774,7 @@ local function storeorigvalues()
             Haze = existingAtmo.Haze,
             Glare = existingAtmo.Glare,
             Color = existingAtmo.Color,
-            Decay = existingAtmo.Decay
+            Decay = existingAtmo.Decay,
         }
     end
 end
@@ -6043,131 +5794,155 @@ end
 
 local function updateLighting()
     if not _G.LightingSettings.Enabled then return end
+    local cfg = _G.LightingSettings
 
-    if _G.LightingSettings.Ambient.Enabled then
-        Lighting.Ambient = _G.LightingSettings.Ambient.Color
-    elseif not shadersActive() then
-        Lighting.Ambient = origvalues.Ambient
-    end
+    Lighting.Ambient = cfg.Ambient.Enabled and cfg.Ambient.Color or (not shadersActive() and origvalues.Ambient or Lighting.Ambient)
 
-    if _G.LightingSettings.SunColor.Enabled then
-        local base = _G.LightingSettings.OutdoorAmbient.Enabled
-            and _G.LightingSettings.OutdoorAmbient.Color
+    if cfg.SunColor.Enabled then
+        local base = cfg.OutdoorAmbient.Enabled and cfg.OutdoorAmbient.Color
             or (shadersActive() and Color3.fromRGB(88, 108, 140) or origvalues.OutdoorAmbient)
-        Lighting.OutdoorAmbient = blendColor(base, _G.LightingSettings.SunColor.Color, 0.55)
-    elseif _G.LightingSettings.OutdoorAmbient.Enabled then
-        Lighting.OutdoorAmbient = _G.LightingSettings.OutdoorAmbient.Color
+        Lighting.OutdoorAmbient = blendColor(base, cfg.SunColor.Color, 0.55)
+    elseif cfg.OutdoorAmbient.Enabled then
+        Lighting.OutdoorAmbient = cfg.OutdoorAmbient.Color
     elseif not shadersActive() then
         Lighting.OutdoorAmbient = origvalues.OutdoorAmbient
     end
 
-    Lighting.GlobalShadows = _G.LightingSettings.GlobalShadows.Enabled
-    
-    if _G.LightingSettings.ShadowSoftness.Enabled then
-        Lighting.ShadowSoftness = _G.LightingSettings.ShadowSoftness.Value
-    elseif not shadersActive() then
-        Lighting.ShadowSoftness = origvalues.ShadowSoftness
-    end
+    Lighting.GlobalShadows = cfg.GlobalShadows.Enabled
+    Lighting.ShadowSoftness = cfg.ShadowSoftness.Enabled and cfg.ShadowSoftness.Value or (not shadersActive() and origvalues.ShadowSoftness or Lighting.ShadowSoftness)
 
-    if _G.LightingSettings.SunColor.Enabled then
-        Lighting.ColorShift_Top = _G.LightingSettings.SunColor.Color
-    elseif _G.LightingSettings.ColorShiftTop.Enabled then
-        Lighting.ColorShift_Top = _G.LightingSettings.ColorShiftTop.Color
+    if cfg.SunColor.Enabled then
+        Lighting.ColorShift_Top = cfg.SunColor.Color
+    elseif cfg.ColorShiftTop.Enabled then
+        Lighting.ColorShift_Top = cfg.ColorShiftTop.Color
     elseif not shadersActive() then
         Lighting.ColorShift_Top = origvalues.ColorShift_Top
     end
 
-    if _G.LightingSettings.ColorShiftBottom.Enabled then
-        Lighting.ColorShift_Bottom = _G.LightingSettings.ColorShiftBottom.Color
-    elseif not shadersActive() then
-        Lighting.ColorShift_Bottom = origvalues.ColorShift_Bottom
-    end
+    Lighting.ColorShift_Bottom = cfg.ColorShiftBottom.Enabled and cfg.ColorShiftBottom.Color or (not shadersActive() and origvalues.ColorShift_Bottom or Lighting.ColorShift_Bottom)
+    Lighting.ClockTime = cfg.ClockTime.Enabled and cfg.ClockTime.Value or origvalues.ClockTime
+    Lighting.GeographicLatitude = cfg.GeographicLatitude.Enabled and cfg.GeographicLatitude.Value or origvalues.GeographicLatitude
 
-    Lighting.ClockTime = _G.LightingSettings.ClockTime.Enabled and _G.LightingSettings.ClockTime.Value or origvalues.ClockTime
-    Lighting.GeographicLatitude = _G.LightingSettings.GeographicLatitude.Enabled and _G.LightingSettings.GeographicLatitude.Value or origvalues.GeographicLatitude
-
-    if _G.LightingSettings.Fog.Enabled then
-        Lighting.FogColor = _G.LightingSettings.Fog.Color
-        Lighting.FogStart = _G.LightingSettings.Fog.Start
-        Lighting.FogEnd = _G.LightingSettings.Fog.End
+    if cfg.Fog.Enabled then
+        Lighting.FogColor = cfg.Fog.Color
+        Lighting.FogStart = cfg.Fog.Start
+        Lighting.FogEnd = cfg.Fog.End
     else
         Lighting.FogColor = origvalues.FogColor
         Lighting.FogStart = origvalues.FogStart
         Lighting.FogEnd = origvalues.FogEnd
     end
 
-    Lighting.EnvironmentDiffuseScale = _G.LightingSettings.EnvironmentDiffuseScale.Enabled and _G.LightingSettings.EnvironmentDiffuseScale.Value or origvalues.EnvironmentDiffuseScale
-    Lighting.EnvironmentSpecularScale = _G.LightingSettings.EnvironmentSpecularScale.Enabled and _G.LightingSettings.EnvironmentSpecularScale.Value or origvalues.EnvironmentSpecularScale
+    Lighting.EnvironmentDiffuseScale = cfg.EnvironmentDiffuseScale.Enabled and cfg.EnvironmentDiffuseScale.Value or origvalues.EnvironmentDiffuseScale
+    Lighting.EnvironmentSpecularScale = cfg.EnvironmentSpecularScale.Enabled and cfg.EnvironmentSpecularScale.Value or origvalues.EnvironmentSpecularScale
 end
 
 local function stoplightupdater()
-    Lighting.GlobalShadows = origvalues.GlobalShadows
-    Lighting.ClockTime = origvalues.ClockTime
-    Lighting.GeographicLatitude = origvalues.GeographicLatitude
-    Lighting.FogColor = origvalues.FogColor
-    Lighting.FogStart = origvalues.FogStart
-    Lighting.FogEnd = origvalues.FogEnd
-    Lighting.Ambient = origvalues.Ambient
-    Lighting.OutdoorAmbient = origvalues.OutdoorAmbient
-    Lighting.ShadowSoftness = origvalues.ShadowSoftness
-    Lighting.ColorShift_Top = origvalues.ColorShift_Top
-    Lighting.ColorShift_Bottom = origvalues.ColorShift_Bottom
-    Lighting.EnvironmentDiffuseScale = origvalues.EnvironmentDiffuseScale
-    Lighting.EnvironmentSpecularScale = origvalues.EnvironmentSpecularScale
+    for k, v in pairs({
+        GlobalShadows = origvalues.GlobalShadows,
+        ClockTime = origvalues.ClockTime,
+        GeographicLatitude = origvalues.GeographicLatitude,
+        FogColor = origvalues.FogColor,
+        FogStart = origvalues.FogStart,
+        FogEnd = origvalues.FogEnd,
+        Ambient = origvalues.Ambient,
+        OutdoorAmbient = origvalues.OutdoorAmbient,
+        ShadowSoftness = origvalues.ShadowSoftness,
+        ColorShift_Top = origvalues.ColorShift_Top,
+        ColorShift_Bottom = origvalues.ColorShift_Bottom,
+        EnvironmentDiffuseScale = origvalues.EnvironmentDiffuseScale,
+        EnvironmentSpecularScale = origvalues.EnvironmentSpecularScale,
+    }) do
+        if v ~= nil then Lighting[k] = v end
+    end
+end
+
+local function snapshotBloom(bloom)
+    if bloom and bloom.Parent and not bloomOrigState[bloom] then
+        bloomOrigState[bloom] = {
+            Enabled = bloom.Enabled,
+            Intensity = bloom.Intensity,
+            Size = bloom.Size,
+            Threshold = bloom.Threshold,
+        }
+    end
 end
 
 local function applyBloomModifier()
     local bloomCfg = _G.LightingSettings.Bloom
-    local mult = math.clamp(tonumber(bloomCfg.Multiplier) or 1, 0, 1.5)
-    
-    for _, child in ipairs(Lighting:GetChildren()) do
-        if child:IsA("BloomEffect") and child.Name ~= "InstanceExtraBloom" then
-            child.Enabled = not bloomCfg.Enabled
-        end
-    end
+    local mult = math.clamp(tonumber(bloomCfg.Multiplier) or 0.65, 0, 1.5)
+    local size = math.clamp(tonumber(bloomCfg.Size) or 16, 2, 56)
+    local threshold = math.clamp(tonumber(bloomCfg.Threshold) or 0.55, 0, 2)
 
     if bloomCfg.Enabled then
+        for _, child in ipairs(Lighting:GetChildren()) do
+            if child:IsA("BloomEffect") and child.Name ~= "InstanceExtraBloom" then
+                snapshotBloom(child)
+                child.Enabled = false
+            end
+        end
+
         local extraBloom = Lighting:FindFirstChild("InstanceExtraBloom")
-        if not extraBloom then
+        if not extraBloom or not extraBloom:IsA("BloomEffect") then
+            if extraBloom then extraBloom:Destroy() end
             extraBloom = Instance.new("BloomEffect")
             extraBloom.Name = "InstanceExtraBloom"
             extraBloom.Parent = Lighting
         end
-        extraBloom.Intensity = mult * 0.8
-        extraBloom.Size = bloomCfg.Size or 4
-        extraBloom.Threshold = bloomCfg.Threshold or 0.7
+        extraBloom.Intensity = math.clamp(mult * 1.35, 0, 2)
+        extraBloom.Size = size
+        extraBloom.Threshold = threshold
         extraBloom.Enabled = true
     else
-        local legacyExtra = Lighting:FindFirstChild("InstanceExtraBloom")
-        if legacyExtra then legacyExtra:Destroy() end
+        local extraBloom = Lighting:FindFirstChild("InstanceExtraBloom")
+        if extraBloom then extraBloom:Destroy() end
+
+        for bloom, state in pairs(bloomOrigState) do
+            if bloom and bloom.Parent then
+                bloom.Enabled = state.Enabled
+                bloom.Intensity = state.Intensity
+                bloom.Size = state.Size
+                bloom.Threshold = state.Threshold
+            end
+        end
     end
 end
 
 local function ensureExtraEffects()
-    local ccCfg = _G.LightingSettings.ColorCorrection
-    if ccCfg and ccCfg.Enabled then
-        if not extraColorCorrection or not extraColorCorrection.Parent then
-            extraColorCorrection = Instance.new("ColorCorrectionEffect")
-            extraColorCorrection.Name = "InstanceExtraColorCorrection"
-            extraColorCorrection.Parent = Lighting
+    if isApplyingEffects then return end
+    isApplyingEffects = true
+
+    local ok, err = pcall(function()
+        local ccCfg = _G.LightingSettings.ColorCorrection
+        if ccCfg and ccCfg.Enabled then
+            if not extraColorCorrection or not extraColorCorrection.Parent then
+                extraColorCorrection = Lighting:FindFirstChild("InstanceExtraColorCorrection")
+                if not extraColorCorrection then
+                    extraColorCorrection = Instance.new("ColorCorrectionEffect")
+                    extraColorCorrection.Name = "InstanceExtraColorCorrection"
+                    extraColorCorrection.Parent = Lighting
+                end
+            end
+            extraColorCorrection.Contrast = (tonumber(ccCfg.Contrast) or 0) / 10
+            extraColorCorrection.Saturation = (tonumber(ccCfg.Saturation) or 0) / 10
+            extraColorCorrection.Brightness = (tonumber(ccCfg.Brightness) or 0) / 10
+            extraColorCorrection.TintColor = ccCfg.TintColor or Color3.fromRGB(255, 255, 255)
+            extraColorCorrection.Enabled = true
+        elseif extraColorCorrection and extraColorCorrection.Parent then
+            extraColorCorrection.Enabled = false
         end
-        extraColorCorrection.Contrast = ccCfg.Contrast / 10
-        extraColorCorrection.Saturation = ccCfg.Saturation / 10
-        extraColorCorrection.Brightness = ccCfg.Brightness / 10
-        extraColorCorrection.TintColor = ccCfg.TintColor or Color3.fromRGB(255, 255, 255)
-        extraColorCorrection.Enabled = true
-    elseif extraColorCorrection then
-        extraColorCorrection.Enabled = false
-    end
-    applyBloomModifier()
+
+        applyBloomModifier()
+    end)
+
+    isApplyingEffects = false
+    if not ok then warn("[WorldFX] ensureExtraEffects error:", err) end
 end
 
 local function restoreBloomOriginals()
-    local legacyExtra = Lighting:FindFirstChild("InstanceExtraBloom")
-    if legacyExtra then legacyExtra:Destroy() end
-    for _, child in ipairs(Lighting:GetChildren()) do
-        if child:IsA("BloomEffect") then child.Enabled = true end
-    end
+    _G.LightingSettings.Bloom.Enabled = false
+    applyBloomModifier()
+    table.clear(bloomOrigState)
 end
 
 local function clearcustomatmo()
@@ -6180,18 +5955,14 @@ end
 
 local function applycustomatmo()
     clearcustomatmo()
-    if not _G.LightingSettings.Atmosphere.Enabled then 
+    local atmoCfg = _G.LightingSettings.Atmosphere
+    if not atmoCfg.Enabled then
         if origvalues.Atmosphere then
             local existing = Lighting:FindFirstChildOfClass("Atmosphere") or Instance.new("Atmosphere", Lighting)
             existing.Name = "Atmosphere"
-            existing.Density = origvalues.Atmosphere.Density
-            existing.Offset = origvalues.Atmosphere.Offset
-            existing.Haze = origvalues.Atmosphere.Haze
-            existing.Glare = origvalues.Atmosphere.Glare
-            existing.Color = origvalues.Atmosphere.Color
-            existing.Decay = origvalues.Atmosphere.Decay
+            for k, v in pairs(origvalues.Atmosphere) do existing[k] = v end
         end
-        return 
+        return
     end
 
     for _, v in ipairs(Lighting:GetChildren()) do
@@ -6200,12 +5971,12 @@ local function applycustomatmo()
 
     local atm = Instance.new("Atmosphere")
     atm.Name = "CustomAtmosphere"
-    atm.Density = _G.LightingSettings.Atmosphere.Density
-    atm.Offset = _G.LightingSettings.Atmosphere.Offset
-    atm.Haze = _G.LightingSettings.Atmosphere.Haze
-    atm.Glare = _G.LightingSettings.Atmosphere.Glare
-    atm.Color = _G.LightingSettings.Atmosphere.Color
-    atm.Decay = _G.LightingSettings.Atmosphere.Decay
+    atm.Density = atmoCfg.Density
+    atm.Offset = atmoCfg.Offset
+    atm.Haze = atmoCfg.Haze
+    atm.Glare = atmoCfg.Glare
+    atm.Color = atmoCfg.Color
+    atm.Decay = atmoCfg.Decay
     atm.Parent = Lighting
 end
 
@@ -6221,9 +5992,9 @@ local function playambientsound()
 
     curambientsound = Instance.new("Sound")
     curambientsound.Name = "CustomAmbientSound"
-    curambientsound.SoundId = "rbxassetid://" .. soundId
+    curambientsound.SoundId = "rbxassetid://" .. tostring(soundId)
     curambientsound.Looped = true
-    curambientsound.Volume = _G.LightingSettings.Atmosphere.SoundVolume
+    curambientsound.Volume = math.clamp(tonumber(_G.LightingSettings.Atmosphere.SoundVolume) or 0.6, 0, 10)
     curambientsound.Parent = SoundService
     curambientsound:Play()
 end
@@ -6249,10 +6020,9 @@ local function updateSkybox()
         removecustomsky()
         return
     end
-    
+
     local sky = ormakeskybox()
     local textures = Skyboxes[_G.SkyboxSettings.CurrentSkybox] or _G.SkyboxSettings.CustomTextures
-    
     sky.SkyboxBk = textures.SkyboxBk
     sky.SkyboxDn = textures.SkyboxDn
     sky.SkyboxFt = textures.SkyboxFt
@@ -6260,10 +6030,11 @@ local function updateSkybox()
     sky.SkyboxRt = textures.SkyboxRt
     sky.SkyboxUp = textures.SkyboxUp
 
-    sky.SunAngularSize = table.find(_G.SkyboxSettings.DisabledElements, "Sun") and 0 or 20
-    sky.MoonAngularSize = table.find(_G.SkyboxSettings.DisabledElements, "Moon") and 0 or 11
-    sky.StarCount = table.find(_G.SkyboxSettings.DisabledElements, "Stars") and 0 or 3000
-    
+    local disabled = _G.SkyboxSettings.DisabledElements or {}
+    sky.SunAngularSize = table.find(disabled, "Sun") and 0 or 20
+    sky.MoonAngularSize = table.find(disabled, "Moon") and 0 or 11
+    sky.StarCount = table.find(disabled, "Stars") and 0 or 3000
+
     for _, obj in ipairs(Lighting:GetChildren()) do
         if obj:IsA("Sky") and obj ~= sky then obj:Destroy() end
     end
@@ -6274,7 +6045,8 @@ Lighting.ChildAdded:Connect(function(child)
         task.defer(function() if child.Parent then child:Destroy() end end)
     elseif child:IsA("Atmosphere") and _G.LightingSettings.Atmosphere.Enabled and child.Name ~= "CustomAtmosphere" then
         task.defer(function() if child.Parent then child:Destroy() end end)
-    elseif child:IsA("BloomEffect") then
+    elseif child:IsA("BloomEffect") and child.Name ~= "InstanceExtraBloom" then
+        snapshotBloom(child)
         task.defer(ensureExtraEffects)
     end
 end)
@@ -6282,7 +6054,8 @@ end)
 if Players.LocalPlayer then
     Players.LocalPlayer.CharacterAdded:Connect(function()
         task.wait(0.5)
-        if _G.LightingSettings.Enabled then updateLighting() ensureExtraEffects() end
+        if _G.LightingSettings.Enabled then updateLighting() end
+        ensureExtraEffects()
         if _G.LightingSettings.Atmosphere.Enabled then applycustomatmo() playambientsound() end
         if _G.SkyboxSettings.Enabled then updateSkybox() end
         if _G.WeatherSettings.Enabled then applyWeather() end
@@ -6292,21 +6065,24 @@ end
 
 task.spawn(function()
     while true do
-        task.wait(0.5)
+        task.wait(0.75)
         if _G.LightingSettings.Enabled then updateLighting() end
+        if _G.LightingSettings.Bloom.Enabled then
+            local b = Lighting:FindFirstChild("InstanceExtraBloom")
+            if not b or not b.Enabled then applyBloomModifier() end
+        end
         if _G.LightingSettings.Atmosphere.Enabled and not Lighting:FindFirstChild("CustomAtmosphere") then applycustomatmo() end
         if _G.SkyboxSettings.Enabled and not Lighting:FindFirstChild("CustomSkybox") then updateSkybox() end
     end
 end)
 
 if Tabs then
-
     local lightbox = Tabs.World:AddLeftGroupbox('lighting')
     lightbox:AddToggle('lighting_master', {
         Text = 'enable', Default = _G.LightingSettings.Enabled,
         Callback = function(v) _G.LightingSettings.Enabled = v if v then updateLighting() else stoplightupdater() end end
     })
-    
+
     local ambientToggle = lightbox:AddToggle('lighting_ambient', { Text = 'custom ambient', Default = _G.LightingSettings.Ambient.Enabled, Callback = function(v) _G.LightingSettings.Ambient.Enabled = v updateLighting() end })
     ambientToggle:AddColorPicker('lighting_ambient_color', { Default = _G.LightingSettings.Ambient.Color, Title = 'ambient color', Callback = function(c) _G.LightingSettings.Ambient.Color = c updateLighting() end })
 
@@ -6334,96 +6110,45 @@ if Tabs then
     lightbox:AddToggle('lighting_diffuse', { Text = 'custom diffuse scale', Default = _G.LightingSettings.EnvironmentDiffuseScale.Enabled, Callback = function(v) _G.LightingSettings.EnvironmentDiffuseScale.Enabled = v updateLighting() end })
     lightbox:AddToggle('lighting_specular', { Text = 'custom specular scale', Default = _G.LightingSettings.EnvironmentSpecularScale.Enabled, Callback = function(v) _G.LightingSettings.EnvironmentSpecularScale.Enabled = v updateLighting() end })
 
-    lightbox:AddSlider('lighting_shadowsoftness_value', { Text = 'shadow softness', Min = 0, Max = 1, Default = 0.2, Rounding = 2, Compact = true, Callback = function(v) _G.LightingSettings.ShadowSoftness.Value = v updateLighting() end })
-    lightbox:AddSlider('lighting_clocktime_value', { Text = 'hour', Min = 0, Max = 24, Default = 12, Rounding = 1, Compact = true, Callback = function(v) _G.LightingSettings.ClockTime.Value = v updateLighting() end })
-    lightbox:AddSlider('lighting_latitude_value', { Text = 'geographic latitude', Min = -90, Max = 90, Default = 41.8, Rounding = 1, Compact = true, Callback = function(v) _G.LightingSettings.GeographicLatitude.Value = v updateLighting() end })
-    lightbox:AddSlider('lighting_fogstart', { Text = 'fog start', Min = 0, Max = 1000, Default = 0, Rounding = 0, Compact = true, Callback = function(v) _G.LightingSettings.Fog.Start = v updateLighting() end })
-    lightbox:AddSlider('lighting_fogend', { Text = 'fog end', Min = 0, Max = 100000, Default = 100, Rounding = 0, Compact = true, Callback = function(v) _G.LightingSettings.Fog.End = v updateLighting() end })
-    lightbox:AddSlider('lighting_diffuse_value', { Text = 'diffuse scale', Min = 0, Max = 2, Default = 1, Rounding = 2, Compact = true, Callback = function(v) _G.LightingSettings.EnvironmentDiffuseScale.Value = v updateLighting() end })
-    lightbox:AddSlider('lighting_specular_value', { Text = 'specular scale', Min = 0, Max = 2, Default = 1, Rounding = 2, Compact = true, Callback = function(v) _G.LightingSettings.EnvironmentSpecularScale.Value = v updateLighting() end })
+    lightbox:AddSlider('lighting_shadowsoftness_value', { Text = 'shadow softness', Min = 0, Max = 1, Default = _G.LightingSettings.ShadowSoftness.Value, Rounding = 2, Compact = true, Callback = function(v) _G.LightingSettings.ShadowSoftness.Value = v updateLighting() end })
+    lightbox:AddSlider('lighting_clocktime_value', { Text = 'hour', Min = 0, Max = 24, Default = _G.LightingSettings.ClockTime.Value, Rounding = 1, Compact = true, Callback = function(v) _G.LightingSettings.ClockTime.Value = v updateLighting() end })
+    lightbox:AddSlider('lighting_latitude_value', { Text = 'geographic latitude', Min = -90, Max = 90, Default = _G.LightingSettings.GeographicLatitude.Value, Rounding = 1, Compact = true, Callback = function(v) _G.LightingSettings.GeographicLatitude.Value = v updateLighting() end })
+    lightbox:AddSlider('lighting_fogstart', { Text = 'fog start', Min = 0, Max = 1000, Default = _G.LightingSettings.Fog.Start, Rounding = 0, Compact = true, Callback = function(v) _G.LightingSettings.Fog.Start = v updateLighting() end })
+    lightbox:AddSlider('lighting_fogend', { Text = 'fog end', Min = 0, Max = 100000, Default = _G.LightingSettings.Fog.End, Rounding = 0, Compact = true, Callback = function(v) _G.LightingSettings.Fog.End = v updateLighting() end })
+    lightbox:AddSlider('lighting_diffuse_value', { Text = 'diffuse scale', Min = 0, Max = 2, Default = _G.LightingSettings.EnvironmentDiffuseScale.Value, Rounding = 2, Compact = true, Callback = function(v) _G.LightingSettings.EnvironmentDiffuseScale.Value = v updateLighting() end })
+    lightbox:AddSlider('lighting_specular_value', { Text = 'specular scale', Min = 0, Max = 2, Default = _G.LightingSettings.EnvironmentSpecularScale.Value, Rounding = 2, Compact = true, Callback = function(v) _G.LightingSettings.EnvironmentSpecularScale.Value = v updateLighting() end })
 
     local weatherbox = Tabs.World:AddLeftGroupbox('weather')
     local weatherToggle = weatherbox:AddToggle('weather_enabled', {
         Text = 'enable', Default = _G.WeatherSettings.Enabled,
-        Callback = function(v)
-            _G.WeatherSettings.Enabled = v
-            applyWeather()
-        end
+        Callback = function(v) _G.WeatherSettings.Enabled = v applyWeather() end
     })
     weatherToggle:AddColorPicker('weather_color', {
         Default = _G.WeatherSettings.Color, Title = 'weather color',
-        Callback = function(c)
-            _G.WeatherSettings.Color = c
-            _G.WeatherSettings.ColorOverride = true
-            refreshWeatherColors()
-        end
+        Callback = function(c) _G.WeatherSettings.Color = c _G.WeatherSettings.ColorOverride = true refreshWeatherColors() end
     })
 
     local lightningToggle = weatherbox:AddToggle('weather_lightning', {
         Text = 'lightning', Default = _G.WeatherSettings.Lightning,
         Callback = function(v)
             _G.WeatherSettings.Lightning = v
-            if v then
-                startLightningLoop()
-            else
-                LightningActive = false
-            end
+            if v then startLightningLoop() else LightningActive = false LightningToken += 1 end
         end
     })
-    lightningToggle:AddColorPicker('weather_lightning_color', {
-        Default = _G.WeatherSettings.LightningColor, Title = 'lightning color',
-        Callback = function(c)
-            _G.WeatherSettings.LightningColor = c
-        end
-    })
-    lightningToggle:AddColorPicker('weather_lightning_outline_color', {
-        Default = _G.WeatherSettings.LightningOutlineColor, Title = 'lightning outline color',
-        Callback = function(c)
-            _G.WeatherSettings.LightningOutlineColor = c
-        end
-    })
+    lightningToggle:AddColorPicker('weather_lightning_color', { Default = _G.WeatherSettings.LightningColor, Title = 'lightning color', Callback = function(c) _G.WeatherSettings.LightningColor = c end })
+    lightningToggle:AddColorPicker('weather_lightning_outline_color', { Default = _G.WeatherSettings.LightningOutlineColor, Title = 'lightning outline color', Callback = function(c) _G.WeatherSettings.LightningOutlineColor = c end })
 
-    weatherbox:AddToggle('weather_lightning_sound', {
-        Text = 'lightning sound', Default = _G.WeatherSettings.LightningSound,
-        Callback = function(v)
-            _G.WeatherSettings.LightningSound = v
-        end
-    })
-
-    weatherbox:AddSlider('weather_lightning_intensity', {
-        Text = 'thunderstrike intensity', Min = 1, Max = 100, Default = _G.WeatherSettings.LightningIntensity, Rounding = 0, Suffix = '%', Compact = true,
-        Callback = function(v)
-            _G.WeatherSettings.LightningIntensity = v
-        end
-    })
-
-    weatherbox:AddSlider('weather_lightning_sound_volume', {
-        Text = 'lightning sound volume', Min = 0, Max = 10, Default = _G.WeatherSettings.LightningSoundVolume, Rounding = 2, Compact = true,
-        Callback = function(v)
-            _G.WeatherSettings.LightningSoundVolume = v
-        end
-    })
+    weatherbox:AddToggle('weather_lightning_sound', { Text = 'lightning sound', Default = _G.WeatherSettings.LightningSound, Callback = function(v) _G.WeatherSettings.LightningSound = v end })
+    weatherbox:AddSlider('weather_lightning_intensity', { Text = 'thunderstrike intensity', Min = 1, Max = 100, Default = _G.WeatherSettings.LightningIntensity, Rounding = 0, Suffix = '%', Compact = true, Callback = function(v) _G.WeatherSettings.LightningIntensity = v end })
+    weatherbox:AddSlider('weather_lightning_sound_volume', { Text = 'lightning sound volume', Min = 0, Max = 10, Default = _G.WeatherSettings.LightningSoundVolume, Rounding = 2, Compact = true, Callback = function(v) _G.WeatherSettings.LightningSoundVolume = v end })
 
     weatherbox:AddDropdown('weather_type', {
         Text = 'weather', Values = WeatherTypes, Default = _G.WeatherSettings.Type, Multi = false,
-        Callback = function(v)
-            _G.WeatherSettings.Type = v
-            _G.WeatherSettings.ColorOverride = false
-            applyWeather()
-        end
+        Callback = function(v) _G.WeatherSettings.Type = v _G.WeatherSettings.ColorOverride = false applyWeather() end
     })
-    weatherbox:AddSlider('weather_intensity', {
-        Text = 'intensity', Min = 10, Max = 200, Default = _G.WeatherSettings.Intensity, Rounding = 0, Suffix = '%', Compact = true,
-        Callback = function(v) _G.WeatherSettings.Intensity = v applyWeather() end
-    })
-    weatherbox:AddSlider('weather_timescale', {
-        Text = 'timescale', Min = 1, Max = 5, Default = _G.WeatherSettings.Timescale, Rounding = 1, Compact = true,
-        Callback = function(v) _G.WeatherSettings.Timescale = v end
-    })
-    weatherbox:AddSlider('weather_speed', {
-        Text = 'speed', Min = 0.1, Max = 5, Default = _G.WeatherSettings.Speed, Rounding = 2, Suffix = 'x', Compact = true,
-        Callback = function(v) _G.WeatherSettings.Speed = v end
-    })
+    weatherbox:AddSlider('weather_intensity', { Text = 'intensity', Min = 10, Max = 200, Default = _G.WeatherSettings.Intensity, Rounding = 0, Suffix = '%', Compact = true, Callback = function(v) _G.WeatherSettings.Intensity = v applyWeather() end })
+    weatherbox:AddSlider('weather_timescale', { Text = 'timescale', Min = 1, Max = 5, Default = _G.WeatherSettings.Timescale, Rounding = 1, Compact = true, Callback = function(v) _G.WeatherSettings.Timescale = v end })
+    weatherbox:AddSlider('weather_speed', { Text = 'speed', Min = 0.1, Max = 5, Default = _G.WeatherSettings.Speed, Rounding = 2, Suffix = 'x', Compact = true, Callback = function(v) _G.WeatherSettings.Speed = v end })
 
     local fxTabbox = Tabs.World:AddRightTabbox()
     local colorTab = fxTabbox:AddTab('color')
@@ -6431,19 +6156,18 @@ if Tabs then
 
     local ccToggle = colorTab:AddToggle('lighting_color_correction', { Text = 'enable', Default = _G.LightingSettings.ColorCorrection.Enabled, Callback = function(v) _G.LightingSettings.ColorCorrection.Enabled = v ensureExtraEffects() end })
     ccToggle:AddColorPicker('lighting_cc_tintcolor', { Default = _G.LightingSettings.ColorCorrection.TintColor, Title = 'tint color', Callback = function(c) _G.LightingSettings.ColorCorrection.TintColor = c ensureExtraEffects() end })
-    
     colorTab:AddSlider('lighting_cc_contrast', { Text = 'contrast', Min = -10, Max = 10, Default = _G.LightingSettings.ColorCorrection.Contrast, Rounding = 1, Compact = true, Callback = function(v) _G.LightingSettings.ColorCorrection.Contrast = v ensureExtraEffects() end })
     colorTab:AddSlider('lighting_cc_saturation', { Text = 'saturation', Min = -10, Max = 10, Default = _G.LightingSettings.ColorCorrection.Saturation, Rounding = 1, Compact = true, Callback = function(v) _G.LightingSettings.ColorCorrection.Saturation = v ensureExtraEffects() end })
     colorTab:AddSlider('lighting_cc_brightness', { Text = 'brightness', Min = -10, Max = 10, Default = _G.LightingSettings.ColorCorrection.Brightness, Rounding = 1, Compact = true, Callback = function(v) _G.LightingSettings.ColorCorrection.Brightness = v ensureExtraEffects() end })
 
-    bloomTab:AddToggle('lighting_bloom_modifier', { Text = 'enable', Default = _G.LightingSettings.Bloom.Enabled, Callback = function(v) _G.LightingSettings.Bloom.Enabled = v if not v then restoreBloomOriginals() end ensureExtraEffects() end })
+    bloomTab:AddToggle('lighting_bloom_modifier', { Text = 'enable', Default = _G.LightingSettings.Bloom.Enabled, Callback = function(v) _G.LightingSettings.Bloom.Enabled = v ensureExtraEffects() end })
     bloomTab:AddSlider('lighting_bloom_multiplier', { Text = 'emissive intensity', Min = 0, Max = 1.5, Default = _G.LightingSettings.Bloom.Multiplier, Rounding = 2, Compact = true, Callback = function(v) _G.LightingSettings.Bloom.Multiplier = v ensureExtraEffects() end })
-    bloomTab:AddSlider('lighting_bloom_size', { Text = 'glow size', Min = 2, Max = 8, Default = 4, Rounding = 1, Compact = true, Callback = function(v) _G.LightingSettings.Bloom.Size = v ensureExtraEffects() end })
-    bloomTab:AddSlider('lighting_bloom_threshold', { Text = 'brightness threshold', Min = 0.5, Max = 1, Default = 0.7, Rounding = 2, Compact = true, Callback = function(v) _G.LightingSettings.Bloom.Threshold = v ensureExtraEffects() end })
+    bloomTab:AddSlider('lighting_bloom_size', { Text = 'glow size', Min = 2, Max = 56, Default = _G.LightingSettings.Bloom.Size, Rounding = 0, Compact = true, Callback = function(v) _G.LightingSettings.Bloom.Size = v ensureExtraEffects() end })
+    bloomTab:AddSlider('lighting_bloom_threshold', { Text = 'brightness threshold', Min = 0, Max = 2, Default = _G.LightingSettings.Bloom.Threshold, Rounding = 2, Compact = true, Callback = function(v) _G.LightingSettings.Bloom.Threshold = v ensureExtraEffects() end })
 
     local atmotabbox = Tabs.World:AddRightTabbox()
     local atmotab = atmotabbox:AddTab('atmosphere')
-    local ambienceTab   = atmotabbox:AddTab('ambience')
+    local ambienceTab = atmotabbox:AddTab('ambience')
 
     local MasterToggle = atmotab:AddToggle('atmosphere_master', { Text = 'Enable Atmosphere', Default = _G.LightingSettings.Atmosphere.Enabled, Callback = function(v) _G.LightingSettings.Atmosphere.Enabled = v applycustomatmo() end })
     MasterToggle:AddColorPicker('atmosphere_color', { Default = _G.LightingSettings.Atmosphere.Color, Title = 'Atmosphere Color', Callback = function(c) _G.LightingSettings.Atmosphere.Color = c applycustomatmo() end })
@@ -6459,15 +6183,13 @@ if Tabs then
 
     local skyboxTabbox = Tabs.World:AddRightTabbox()
     local skyTab = skyboxTabbox:AddTab('skybox')
-
     skyTab:AddToggle('skybox_master', { Text = 'enable', Default = _G.SkyboxSettings.Enabled, Callback = function(v) _G.SkyboxSettings.Enabled = v if v then updateSkybox() else removecustomsky() end end })
-    
+
     local skyboxList = {}
-    for name, _ in pairs(Skyboxes) do table.insert(skyboxList, name) end
+    for name in pairs(Skyboxes) do table.insert(skyboxList, name) end
     table.sort(skyboxList)
     skyTab:AddDropdown('skybox_selection', { Text = 'skybox', Default = _G.SkyboxSettings.CurrentSkybox, Values = skyboxList, Callback = function(v) _G.SkyboxSettings.CurrentSkybox = v updateSkybox() end })
     skyTab:AddDropdown('disable_elements', { Text = 'disable elements', Values = {"Sun", "Moon", "Stars"}, Default = _G.SkyboxSettings.DisabledElements, Multi = true, Callback = function(v) _G.SkyboxSettings.DisabledElements = v updateSkybox() end })
-
 end
 
 game:GetService("ScriptContext").DescendantRemoving:Connect(function(descendant)
@@ -6733,6 +6455,7 @@ _G.CharmState = _G.CharmState or {
 	s4 = { enabled = false, charm_rank = "Unranked", arch_rank = 1 },
 }
 
+-- Client-only: GVEveryone is permanently false so no other player's fighter/viewmodel is ever modified.
 local Config = {
 	GameVisuals = true,
 	GVUnlockAll = false,
@@ -7473,22 +7196,47 @@ GameVisuals.EquippedEmotes = {}
 		return fn
 	end
 
+	-- Strictly local player only: never matches other players even if GVEveryone is mutated externally.
 	local function ownedByUs(item)
+		Config.GVEveryone = false
 		if not item or not lp then return false end
 		local isLocal = false
 		pcall(function()
-			local cf = item.ClientFighter
+			local cf = rawget(item, "ClientFighter") or item.ClientFighter
 			if cf then
-				if cf.Player == lp or cf.IsLocalPlayer == true then isLocal = true end
+				if cf.IsLocalPlayer == true then
+					isLocal = true
+				elseif cf.Player == lp then
+					isLocal = true
+				elseif typeof(cf.Player) == "Instance" and cf.Player:IsA("Player") and cf.Player.UserId == lp.UserId then
+					isLocal = true
+				end
 			end
 		end)
-		if isLocal then return true end
-		if Config.GVEveryone == true then
-			local owner = nil
-			pcall(function() owner = item.ClientFighter and item.ClientFighter.Player end)
-			if owner ~= nil then return true end
-		end
-		return false
+		return isLocal
+	end
+
+	local function vmOwnedByUs(vm)
+		Config.GVEveryone = false
+		if not vm or not lp then return false end
+		local ok = false
+		pcall(function()
+			local ci = rawget(vm, "ClientItem") or vm.ClientItem
+			if ci and ownedByUs(ci) then
+				ok = true
+				return
+			end
+			local cf = rawget(vm, "ClientFighter") or vm.ClientFighter
+			if cf and (cf.IsLocalPlayer == true or cf.Player == lp) then
+				ok = true
+				return
+			end
+			local lf = Rivals.Fighter and Rivals.Fighter.LocalFighter
+			if lf and lf.EquippedItem and rawget(lf.EquippedItem, "ViewModel") == vm then
+				ok = true
+			end
+		end)
+		return ok
 	end
 
 	local CAT = nil
@@ -7951,7 +7699,7 @@ GameVisuals.EquippedEmotes = {}
 	end
 
 	local function applyWrapLive(vm, wrap)
-		if not vm or not vm.Model then return false end
+		if not vm or not vm.Model or not vmOwnedByUs(vm) then return false end
 		local wc = M.wc or moduleAt({ "Controllers", "WrapController" })
 		local ok = false
 		pcall(function()
@@ -7982,7 +7730,7 @@ GameVisuals.EquippedEmotes = {}
 	end
 
 	local function applyCharmLive(vm, charm, base, forceCharmRebuild)
-		if not vm or not vm.Model then return false end
+		if not vm or not vm.Model or not vmOwnedByUs(vm) then return false end
 		local ok = pcall(function()
 			local charmName = (type(charm) == "table") and charm.Name or nil
 			if charmName == NONE_COSMETIC or charmName == "None" then charmName = nil end
@@ -8210,6 +7958,7 @@ GameVisuals.EquippedEmotes = {}
 	local function rebuildViewModel(item, base, vm)
 		if Config.GVBirthHook == false then return false, true end
 		if State.RageFiring == true then return false, true end
+		if not ownedByUs(item) then return false, true end
 		local now = os.clock()
 		if not _forceRebuild and now < (_rebuildAt[item] or 0) then return false, true end
 		local fails = _rebuildFails[item]
@@ -8274,7 +8023,7 @@ GameVisuals.EquippedEmotes = {}
 	end
 
 	local function applyToItem(item, base)
-		if not item then return false end
+		if not item or not ownedByUs(item) then return false end
 		local vm = nil
 		pcall(function() vm = item.ViewModel end)
 		local sel = selectionFor(base)
@@ -8504,7 +8253,7 @@ GameVisuals.EquippedEmotes = {}
 			local count = 0
 
 			for idx, item in pairs(fighter.Items) do
-				if type(item) == "table" and selectionFor(item.Name) ~= nil then
+				if type(item) == "table" and ownedByUs(item) and selectionFor(item.Name) ~= nil then
 					local id = nil
 					pcall(function()
 						if type(item.Get) == "function" then
@@ -8562,12 +8311,12 @@ GameVisuals.EquippedEmotes = {}
 	end
 
 	local function applyToPlayer(player)
-		if not player then return 0 end
-		local items = itemsOf(player)
+		if not player or player ~= lp then return 0 end
+		local items = itemsOf(lp)
 		if items == nil then return 0 end
 		local n = 0
 		for _, item in pairs(items) do
-			if type(item) == "table" then
+			if type(item) == "table" and ownedByUs(item) then
 				local base = nil
 				pcall(function() base = item.Name end)
 				if type(base) == "string" then
@@ -8579,6 +8328,7 @@ GameVisuals.EquippedEmotes = {}
 	end
 
 	function GameVisuals.apply()
+		Config.GVEveryone = false
 		if _inApply then return State.GVApplied or 0 end
 		if Config.GameVisuals ~= true then return 0 end
 		_inApply = true
@@ -8593,22 +8343,19 @@ GameVisuals.EquippedEmotes = {}
 					local f = fighterOf(lp)
 					if f == nil or type(f.Items) ~= "table" then return end
 					for _, item in pairs(f.Items) do
-						local oid = nil
-						pcall(function()
-							if type(item.Get) == "function" then
-								oid = item:Get("ObjectID")
-							end
-						end)
-						if oid ~= nil then recordOidWeapon(oid, item.Name) end
+						if type(item) == "table" and ownedByUs(item) then
+							local oid = nil
+							pcall(function()
+								if type(item.Get) == "function" then
+									oid = item:Get("ObjectID")
+								end
+							end)
+							if oid ~= nil then recordOidWeapon(oid, item.Name) end
+						end
 					end
 				end)
 			end
 			total = applyToPlayer(lp)
-			if Config.GVEveryone == true then
-				for _, p in ipairs(Players:GetPlayers()) do
-					if p ~= lp then total = total + applyToPlayer(p) end
-				end
-			end
 			State.GVApplied = total
 		end)
 		_inApply = false
@@ -8673,7 +8420,7 @@ GameVisuals.EquippedEmotes = {}
 			local fighter = fighterOf(lp)
 			local isLocal = lp ~= nil and typeof(owner) == "Instance" and owner:IsA("Player") and owner.UserId == lp.UserId
 			local item = (isLocal and type(fighter) == "table") and fighter.EquippedItem or nil
-			if Config.GameVisuals == true and type(item) == "table" and type(item.Name) == "string" then
+			if Config.GameVisuals == true and isLocal and type(item) == "table" and ownedByUs(item) and type(item.Name) == "string" then
 				local picked = resolveSel(item.Name, "Finisher")
 				if picked and picked.Name ~= NONE_COSMETIC then
 					finisher = picked.Name
@@ -8709,6 +8456,7 @@ GameVisuals.EquippedEmotes = {}
 	end
 
 	local function hooksInstall()
+		Config.GVEveryone = false
 		resolveModules()
 		attachLocalFighterListener()
 		if hookSeasonLibrary ~= nil then pcall(hookSeasonLibrary) end
@@ -8716,16 +8464,16 @@ GameVisuals.EquippedEmotes = {}
 		local n = 0
 
 		local function styleOnBuild(vm, item)
-			if not vm then return end
+			if not vm or not vmOwnedByUs(vm) then return end
 			local w = nil
-			if item then pcall(function() w = item.Name end) end
-			if not w and vm.ClientItem then pcall(function() w = vm.ClientItem.Name end) end
+			if item and ownedByUs(item) then pcall(function() w = item.Name end) end
+			if not w and vm.ClientItem and ownedByUs(vm.ClientItem) then pcall(function() w = vm.ClientItem.Name end) end
 			local baseW = resolveBaseWeapon(w or (vm and vm.Name))
 			if not baseW then return end
 			State.LastAttackWeapon = baseW
 			State.LastAttackWeaponAt = os.clock()
 			task.defer(function()
-				if not GameVisuals.uiAlive or rawget(vm, "_destroyed") == true then return end
+				if not GameVisuals.uiAlive or rawget(vm, "_destroyed") == true or not vmOwnedByUs(vm) then return end
 				local sWrap = resolveSel(baseW, "Wrap")
 				if sWrap then pcall(applyWrapLive, vm, sWrap) end
 				local sCharm = resolveSel(baseW, "Charm")
@@ -8750,13 +8498,11 @@ GameVisuals.EquippedEmotes = {}
 
 		if hookField(M.cvm, "new", function(orig)
 			return function(serial, item)
-				local weapon = _building
-				if weapon == nil and item ~= nil then
-					pcall(function() if ownedByUs(item) then weapon = item.Name end end)
-				end
-				if weapon ~= nil then pcall(styleSerial, serial, weapon) end
+				local mine = (item ~= nil) and ownedByUs(item) or (_building ~= nil)
+				local weapon = mine and (_building or (item and item.Name)) or nil
+				if mine and weapon ~= nil then pcall(styleSerial, serial, weapon) end
 				local vm = orig(serial, item)
-				if vm ~= nil then pcall(styleOnBuild, vm, item) end
+				if vm ~= nil and vmOwnedByUs(vm) then pcall(styleOnBuild, vm, item) end
 				return vm
 			end
 		end) then n = n + 1 end
@@ -8764,7 +8510,7 @@ GameVisuals.EquippedEmotes = {}
 		if hookField(M.cvm, "Equip", function(orig)
 			return function(vm, ...)
 				local res = orig(vm, ...)
-				pcall(styleOnBuild, vm, nil)
+				if vmOwnedByUs(vm) then pcall(styleOnBuild, vm, nil) end
 				return res
 			end
 		end) then n = n + 1 end
@@ -8774,8 +8520,8 @@ GameVisuals.EquippedEmotes = {}
 				local weapon, mine = nil, false
 				pcall(function()
 					local item = vm.ClientItem
-					weapon = item.Name
-					mine = ownedByUs(item)
+					weapon = item and item.Name
+					mine = item and ownedByUs(item) or vmOwnedByUs(vm)
 				end)
 				local baseW = resolveBaseWeapon(weapon or (vm and vm.Name))
 				if mine and baseW ~= nil and hasIntent(baseW, "Wrap") then
@@ -8785,6 +8531,7 @@ GameVisuals.EquippedEmotes = {}
 			end
 		end) then n = n + 1 end
 
+		-- Only return our wrap for OIDs that actually belong to our local fighter's items.
 		if hookField(M.fctrl, "GetWrap", function(orig)
 			return function(ctrl, oid)
 				local res = orig(ctrl, oid)
@@ -8863,7 +8610,7 @@ GameVisuals.EquippedEmotes = {}
 				pcall(function()
 					local lf = Rivals.Fighter and Rivals.Fighter.LocalFighter
 					local it = lf and lf.EquippedItem
-					if it ~= nil then held = it.Name end
+					if it ~= nil and ownedByUs(it) then held = it.Name end
 				end)
 				local fin = nil
 				local atkW = State.LastAttackWeapon
@@ -8939,6 +8686,7 @@ GameVisuals.EquippedEmotes = {}
 
 	function GameVisuals.enable()
 		Config.GameVisuals = true
+		Config.GVEveryone = false
 		resolveModules()
 		hooksInstall()
 		captureInstall()
@@ -8950,6 +8698,7 @@ GameVisuals.EquippedEmotes = {}
 		if _conn ~= nil then return end
 		_conn = RunService.Heartbeat:Connect(function()
 			if not GameVisuals.uiAlive or Config.GameVisuals ~= true then return end
+			Config.GVEveryone = false
 			pcall(attachLocalFighterListener)
 			local now = os.clock()
 			if (now - _last) < POLL_S then return end
@@ -8964,6 +8713,7 @@ GameVisuals.EquippedEmotes = {}
 
 	function GameVisuals.disable()
 		Config.GameVisuals = false
+		Config.GVEveryone = false
 		if _saveAt ~= nil then
 			_saveAt = nil
 			pcall(GameVisuals.saveConfig)
@@ -9089,7 +8839,7 @@ GameVisuals.EquippedEmotes = {}
 		pcall(function()
 			local lf = Rivals.Fighter and Rivals.Fighter.LocalFighter
 			local it = lf and lf.EquippedItem
-			if it ~= nil then base = it.Name end
+			if it ~= nil and ownedByUs(it) then base = it.Name end
 		end)
 		if type(base) == "string" then return base end
 		return _weapon
@@ -9218,6 +8968,25 @@ GameVisuals.EquippedEmotes = {}
 		sl._hookedRankSpoof = true
 		local origFormat = sl.FormatSeasonRankCharm
 		sl.FormatSeasonRankCharm = function(self, model, seasonName, elo, lbRank)
+			-- Only restyle season charms attached to our local character/viewmodel, never other players' models.
+			local isOurs = false
+			if lp and typeof(model) == "Instance" then
+				local char = lp.Character
+				if char and model:IsDescendantOf(char) then
+					isOurs = true
+				else
+					local lf = Rivals.Fighter and Rivals.Fighter.LocalFighter
+					local it = lf and lf.EquippedItem
+					local vm = it and rawget(it, "ViewModel")
+					if vm and vm.Model and model:IsDescendantOf(vm.Model) then
+						isOurs = true
+					end
+				end
+			end
+			if not isOurs then
+				return origFormat(self, model, seasonName, elo, lbRank)
+			end
+
 			local sNum = seasonNumberFrom(seasonName)
 			if sNum == nil and type(model) == "Model" then
 				sNum = tonumber(string.match(model.Name, "^Season (%d+)$"))
@@ -9246,6 +9015,7 @@ GameVisuals.EquippedEmotes = {}
 	end
 	pcall(hookSeasonLibrary)
 
+	-- Scoped strictly to local character and active local ViewModel (no global workspace scan).
 	function GameVisuals.restyleSeasonCharms(force)
 		if _inRestyle then return end
 		local now = os.clock()
@@ -9256,23 +9026,29 @@ GameVisuals.EquippedEmotes = {}
 			if hookSeasonLibrary ~= nil then pcall(hookSeasonLibrary) end
 			local sl = M.seasonLib or Rivals.SeasonLib
 			if sl == nil or type(sl.FormatSeasonRankCharm) ~= "function" then return end
-			local descendants = workspace:GetDescendants()
-			for i, d in ipairs(descendants) do
-				if not GameVisuals.uiAlive then break end
-				if d:IsA("Model") and d:FindFirstChild("Extra") ~= nil then
-					local seasonNum = tonumber(string.match(d.Name, "^Season (%d+)$"))
-					if seasonNum ~= nil and isSeasonToggleEnabled(seasonNum) then
-						local stamp = GameVisuals.resolveRankStamp(seasonNum)
-						if type(stamp) == "table" then
-							local seasonName = resolveSeasonName(sl, seasonNum)
-							pcall(function()
-								sl:FormatSeasonRankCharm(d, seasonName, stamp.SeasonELO, stamp.SeasonLeaderboardRank)
-							end)
+
+			local roots = {}
+			if lp and lp.Character then table.insert(roots, lp.Character) end
+			local lf = Rivals.Fighter and Rivals.Fighter.LocalFighter
+			local it = lf and lf.EquippedItem
+			local vm = it and rawget(it, "ViewModel")
+			if vm and vm.Model then table.insert(roots, vm.Model) end
+
+			for _, root in ipairs(roots) do
+				for _, d in ipairs(root:GetDescendants()) do
+					if not GameVisuals.uiAlive then break end
+					if d:IsA("Model") and d:FindFirstChild("Extra") ~= nil then
+						local seasonNum = tonumber(string.match(d.Name, "^Season (%d+)$"))
+						if seasonNum ~= nil and isSeasonToggleEnabled(seasonNum) then
+							local stamp = GameVisuals.resolveRankStamp(seasonNum)
+							if type(stamp) == "table" then
+								local seasonName = resolveSeasonName(sl, seasonNum)
+								pcall(function()
+									sl:FormatSeasonRankCharm(d, seasonName, stamp.SeasonELO, stamp.SeasonLeaderboardRank)
+								end)
+							end
 						end
 					end
-				end
-				if i % 300 == 0 then
-					task.wait()
 				end
 			end
 		end)
