@@ -1,241 +1,487 @@
-local cloneref = (cloneref or clonereference or function(instance: any)
-    return instance
-end)
-local clonefunction = (clonefunction or copyfunction or function(func) 
-    return func 
-end)
+local httpService = game:GetService('HttpService')
 
-local HttpService: HttpService = cloneref(game:GetService("HttpService"))
-
-local isfolder, isfile, listfiles = isfolder, isfile, listfiles
-local isfolder_copy, isfile_copy, listfiles_copy = clonefunction(isfolder), clonefunction(isfile), clonefunction(listfiles)
-local isfolder_success, isfolder_error = pcall(function() return isfolder_copy("test" .. tostring(math.random(1000000, 9999999))) end)
-
-if isfolder_success == false or typeof(isfolder_error) ~= "boolean" then
-    isfolder = function(folder)
-        local success, data = pcall(isfolder_copy, folder)
-        return (if success then data else false)
-    end
-
-    isfile = function(file)
-        local success, data = pcall(isfile_copy, file)
-        return (if success then data else false)
-    end
-
-    listfiles = function(folder)
-        local success, data = pcall(listfiles_copy, folder)
-        return (if success then data else {})
-    end
+local B64_CHARS = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/'
+local B64_LOOKUP = {}
+for i = 1, #B64_CHARS do
+	B64_LOOKUP[B64_CHARS:sub(i, i)] = i - 1
 end
 
-local ThemeManager = {
-    Library = nil,
-    Folder = "LinoriaLibSettings",
-    AppliedToTab = false,
-    DefaultThemeName = nil,
+local function base64Encode(input)
+	local out = {}
+	local len = #input
+	for i = 1, len, 3 do
+		local b1 = input:byte(i)
+		local b2 = (i + 1 <= len) and input:byte(i + 1) or 0
+		local b3 = (i + 2 <= len) and input:byte(i + 2) or 0
 
-    BuiltInThemes = {
-        ["Default"] = {
-            FontColor = "ffffff",
-            MainColor = "1c1c1c",
-            AccentColor = "0055ff",
-            BackgroundColor = "141414",
-            OutlineColor = "282828",
-        },
-        ["BBOT"] = {
-            FontColor = "ffffff",
-            MainColor = "1e1e1e",
-            AccentColor = "7b68ee",
-            BackgroundColor = "121212",
-            OutlineColor = "2d2d2d",
-        },
-        ["Fatality"] = {
-            FontColor = "ffffff",
-            MainColor = "1e182a",
-            AccentColor = "c83264",
-            BackgroundColor = "14101c",
-            OutlineColor = "322846",
-        },
-        ["Onetap"] = {
-            FontColor = "ffffff",
-            MainColor = "222222",
-            AccentColor = "e69d00",
-            BackgroundColor = "181818",
-            OutlineColor = "333333",
-        },
-        ["Gamesense"] = {
-            FontColor = "ffffff",
-            MainColor = "171717",
-            AccentColor = "a3da00",
-            BackgroundColor = "0f0f0f",
-            OutlineColor = "262626",
-        }
-    }
-}
+		local n = b1 * 65536 + b2 * 256 + b3
+		local c1 = math.floor(n / 262144) % 64 + 1
+		local c2 = math.floor(n / 4096) % 64 + 1
+		local c3 = math.floor(n / 64) % 64 + 1
+		local c4 = n % 64 + 1
 
-function ThemeManager:SetLibrary(Library)
-    ThemeManager.Library = Library
+		out[#out + 1] = B64_CHARS:sub(c1, c1)
+		out[#out + 1] = B64_CHARS:sub(c2, c2)
+		out[#out + 1] = (i + 1 <= len) and B64_CHARS:sub(c3, c3) or '='
+		out[#out + 1] = (i + 2 <= len) and B64_CHARS:sub(c4, c4) or '='
+	end
+	return table.concat(out)
 end
 
-function ThemeManager:SetFolder(Folder: string)
-    ThemeManager.Folder = Folder
-    if not isfolder(Folder) then
-        makefolder(Folder)
-    end
-    if not isfolder(Folder .. "/themes") then
-        makefolder(Folder .. "/themes")
-    end
+local function base64Decode(input)
+	local cleaned = input:gsub('[^A-Za-z0-9+/=]', '')
+	if #cleaned == 0 or (#cleaned % 4) ~= 0 then
+		return nil, 'invalid base64 length'
+	end
+
+	local out = {}
+	for i = 1, #cleaned, 4 do
+		local s1 = cleaned:sub(i, i)
+		local s2 = cleaned:sub(i + 1, i + 1)
+		local s3 = cleaned:sub(i + 2, i + 2)
+		local s4 = cleaned:sub(i + 3, i + 3)
+
+		local v1 = B64_LOOKUP[s1]
+		local v2 = B64_LOOKUP[s2]
+		if not v1 or not v2 then
+			return nil, 'invalid base64 character'
+		end
+
+		local v3 = (s3 == '=') and 0 or B64_LOOKUP[s3]
+		local v4 = (s4 == '=') and 0 or B64_LOOKUP[s4]
+		if (s3 ~= '=' and not v3) or (s4 ~= '=' and not v4) then
+			return nil, 'invalid base64 padding'
+		end
+
+		local n = v1 * 262144 + v2 * 4096 + v3 * 64 + v4
+		local b1 = math.floor(n / 65536) % 256
+		local b2 = math.floor(n / 256) % 256
+		local b3 = n % 256
+
+		out[#out + 1] = string.char(b1)
+		if s3 ~= '=' then
+			out[#out + 1] = string.char(b2)
+		end
+		if s4 ~= '=' then
+			out[#out + 1] = string.char(b3)
+		end
+	end
+
+	return table.concat(out)
 end
 
-function ThemeManager:ApplyTheme(ThemeName: string)
-    local CustomTheme = ThemeManager:GetCustomTheme(ThemeName)
-    local Theme = CustomTheme or ThemeManager.BuiltInThemes[ThemeName]
+local SaveManager = {} do
+	SaveManager.Folder = 'LinoriaLibSettings'
+	SaveManager.Ignore = {}
+	SaveManager.Parser = {
+		Toggle = {
+			Save = function(idx, object)
+				return { type = 'Toggle', idx = idx, value = object.Value }
+			end,
+			Load = function(idx, data)
+				if Toggles[idx] then
+					Toggles[idx]:SetValue(data.value)
+				end
+			end,
+		},
+		Slider = {
+			Save = function(idx, object)
+				return { type = 'Slider', idx = idx, value = tostring(object.Value) }
+			end,
+			Load = function(idx, data)
+				if Options[idx] then
+					Options[idx]:SetValue(data.value)
+				end
+			end,
+		},
+		Dropdown = {
+			Save = function(idx, object)
+				return { type = 'Dropdown', idx = idx, value = object.Value, mutli = object.Multi }
+			end,
+			Load = function(idx, data)
+				if Options[idx] then
+					Options[idx]:SetValue(data.value)
+				end
+			end,
+		},
+		ColorPicker = {
+			Save = function(idx, object)
+				return { type = 'ColorPicker', idx = idx, value = object.Value:ToHex(), transparency = object.Transparency }
+			end,
+			Load = function(idx, data)
+				if Options[idx] then
+					Options[idx]:SetValueRGB(Color3.fromHex(data.value), Options[idx].HasTransparency and data.transparency or 0)
+				end
+			end,
+		},
+		KeyPicker = {
+			Save = function(idx, object)
+				return { type = 'KeyPicker', idx = idx, mode = object.Mode, key = object.Value }
+			end,
+			Load = function(idx, data)
+				if Options[idx] then
+					Options[idx]:SetValue({ data.key, data.mode })
+				end
+			end,
+		},
+		Input = {
+			Save = function(idx, object)
+				return { type = 'Input', idx = idx, text = object.Value }
+			end,
+			Load = function(idx, data)
+				if Options[idx] and type(data.text) == 'string' then
+					Options[idx]:SetValue(data.text)
+				end
+			end,
+		},
+	}
 
-    if not Theme then return end
+	function SaveManager:SetIgnoreIndexes(list)
+		for _, key in next, list do
+			self.Ignore[key] = true
+		end
+	end
 
-    for Field, Hex in Theme do
-        if ThemeManager.Library[Field] then
-            ThemeManager.Library[Field] = Color3.fromHex(Hex)
-        end
-    end
+	function SaveManager:SetFolder(folder)
+		self.Folder = folder
+		self:BuildFolderTree()
+	end
 
-    ThemeManager.Library:UpdateColors()
+	function SaveManager:CollectData()
+		local data = {
+			objects = {}
+		}
+
+		for idx, toggle in next, Toggles do
+			if self.Ignore[idx] then continue end
+			local parser = self.Parser[toggle.Type]
+			if parser then
+				table.insert(data.objects, parser.Save(idx, toggle))
+			elseif toggle.Value ~= nil then
+				table.insert(data.objects, { type = toggle.Type or 'GenericToggle', idx = idx, value = toggle.Value, _target = 'Toggle' })
+			end
+		end
+
+		for idx, option in next, Options do
+			if self.Ignore[idx] then continue end
+			local parser = self.Parser[option.Type]
+			if parser then
+				table.insert(data.objects, parser.Save(idx, option))
+			elseif option.Value ~= nil then
+				local val = option.Value
+				if typeof(val) == 'Color3' then
+					table.insert(data.objects, { type = option.Type or 'GenericColor', idx = idx, value = val:ToHex(), transparency = option.Transparency, _target = 'Color' })
+				else
+					table.insert(data.objects, { type = option.Type or 'GenericOption', idx = idx, value = val, _target = 'Option' })
+				end
+			end
+		end
+
+		return data
+	end
+
+	function SaveManager:ApplyTable(data)
+		if type(data) ~= 'table' or type(data.objects) ~= 'table' then
+			return false, 'invalid config format'
+		end
+
+		for _, entry in next, data.objects do
+			if type(entry) ~= 'table' or not entry.idx then continue end
+
+			local parser = self.Parser[entry.type]
+			if parser and parser.Load then
+				task.spawn(function()
+					pcall(parser.Load, entry.idx, entry)
+				end)
+			else
+				task.spawn(function()
+					if entry._target == 'Toggle' and Toggles[entry.idx] and Toggles[entry.idx].SetValue then
+						pcall(Toggles[entry.idx].SetValue, Toggles[entry.idx], entry.value)
+					elseif entry._target == 'Color' and Options[entry.idx] and Options[entry.idx].SetValueRGB then
+						pcall(Options[entry.idx].SetValueRGB, Options[entry.idx], Color3.fromHex(entry.value), entry.transparency or 0)
+					elseif Options[entry.idx] and Options[entry.idx].SetValue then
+						pcall(Options[entry.idx].SetValue, Options[entry.idx], entry.value)
+					elseif Toggles[entry.idx] and Toggles[entry.idx].SetValue then
+						pcall(Toggles[entry.idx].SetValue, Toggles[entry.idx], entry.value)
+					end
+				end)
+			end
+		end
+
+		return true
+	end
+
+	function SaveManager:ExportString()
+		local data = self:CollectData()
+		local ok, encoded = pcall(httpService.JSONEncode, httpService, data)
+		if not ok then
+			return nil, 'failed to encode data'
+		end
+		return 'CFG1:' .. base64Encode(encoded)
+	end
+
+	function SaveManager:ImportString(raw)
+		if type(raw) ~= 'string' then
+			return false, 'config string must be text'
+		end
+
+		local trimmed = raw:match('^%s*(.-)%s*$')
+		if trimmed == '' then
+			return false, 'empty config string'
+		end
+
+		local jsonText
+		if trimmed:sub(1, 5) == 'CFG1:' then
+			local decodedB64, b64Err = base64Decode(trimmed:sub(6))
+			if not decodedB64 then
+				return false, 'base64 error: ' .. b64Err
+			end
+			jsonText = decodedB64
+		elseif trimmed:sub(1, 1) == '{' then
+			jsonText = trimmed
+		else
+			local decodedB64 = base64Decode(trimmed)
+			jsonText = decodedB64 or trimmed
+		end
+
+		local ok, decoded = pcall(httpService.JSONDecode, httpService, jsonText)
+		if not ok or type(decoded) ~= 'table' then
+			return false, 'failed to decode config JSON'
+		end
+
+		return self:ApplyTable(decoded)
+	end
+
+	function SaveManager:Save(name)
+		if not name then
+			return false, 'no config file is selected'
+		end
+
+		local fullPath = self.Folder .. '/settings/' .. name .. '.json'
+		local data = self:CollectData()
+
+		local success, encoded = pcall(httpService.JSONEncode, httpService, data)
+		if not success then
+			return false, 'failed to encode data'
+		end
+
+		writefile(fullPath, encoded)
+		return true
+	end
+
+	function SaveManager:Load(name)
+		if not name then
+			return false, 'no config file is selected'
+		end
+
+		local file = self.Folder .. '/settings/' .. name .. '.json'
+		if not isfile(file) then return false, 'invalid file' end
+
+		local success, decoded = pcall(httpService.JSONDecode, httpService, readfile(file))
+		if not success then return false, 'decode error' end
+
+		return self:ApplyTable(decoded)
+	end
+
+	function SaveManager:IgnoreThemeSettings()
+		self:SetIgnoreIndexes({
+			'BackgroundColor', 'MainColor', 'AccentColor', 'OutlineColor', 'FontColor',
+			'ThemeManager_ThemeList', 'ThemeManager_CustomThemeList', 'ThemeManager_CustomThemeName',
+		})
+	end
+
+	function SaveManager:BuildFolderTree()
+		local paths = {
+			self.Folder,
+			self.Folder .. '/themes',
+			self.Folder .. '/settings'
+		}
+
+		for i = 1, #paths do
+			local str = paths[i]
+			if not isfolder(str) then
+				makefolder(str)
+			end
+		end
+	end
+
+	function SaveManager:RefreshConfigList()
+		local list = listfiles(self.Folder .. '/settings')
+
+		local out = {}
+		for i = 1, #list do
+			local file = list[i]
+			if file:sub(-5) == '.json' then
+				local pos = file:find('.json', 1, true)
+				local start = pos
+
+				local char = file:sub(pos, pos)
+				while char ~= '/' and char ~= '\\' and char ~= '' do
+					pos = pos - 1
+					char = file:sub(pos, pos)
+				end
+
+				if char == '/' or char == '\\' then
+					table.insert(out, file:sub(pos + 1, start - 1))
+				end
+			end
+		end
+
+		return out
+	end
+
+	function SaveManager:SetLibrary(library)
+		self.Library = library
+	end
+
+	function SaveManager:LoadAutoloadConfig()
+		if isfile(self.Folder .. '/settings/autoload.txt') then
+			local name = readfile(self.Folder .. '/settings/autoload.txt')
+
+			local success, err = self:Load(name)
+			if not success and not SILENT then
+				return self.Library:Notify('Failed to load autoload config: ' .. err)
+			end
+			if not SILENT then
+				self.Library:Notify(string.format('Auto loaded config %q', name))
+			end
+		end
+	end
+
+	function SaveManager:BuildConfigSection(tab)
+		assert(self.Library, 'Must set SaveManager.Library')
+
+		local section = tab:AddRightGroupbox('Configuration')
+
+		section:AddInput('SaveManager_ConfigName',    { Text = 'Config name' })
+		section:AddDropdown('SaveManager_ConfigList', { Text = 'Config list', Values = self:RefreshConfigList(), AllowNull = true })
+
+		section:AddDivider()
+
+		section:AddButton('Create config', function()
+			local name = Options.SaveManager_ConfigName.Value
+
+			if name:gsub(' ', '') == '' then
+				return self.Library:Notify('Invalid config name (empty)', 2)
+			end
+
+			local success, err = self:Save(name)
+			if not success then
+				return self.Library:Notify('Failed to save config: ' .. err)
+			end
+
+			self.Library:Notify(string.format('Created config %q', name))
+
+			Options.SaveManager_ConfigList:SetValues(self:RefreshConfigList())
+			Options.SaveManager_ConfigList:SetValue(nil)
+		end):AddButton('Load config', function()
+			local name = Options.SaveManager_ConfigList.Value
+
+			local success, err = self:Load(name)
+			if not success then
+				return self.Library:Notify('Failed to load config: ' .. err)
+			end
+
+			self.Library:Notify(string.format('Loaded config %q', name))
+		end)
+
+		section:AddButton('Overwrite config', function()
+			local name = Options.SaveManager_ConfigList.Value
+
+			local success, err = self:Save(name)
+			if not success then
+				return self.Library:Notify('Failed to overwrite config: ' .. err)
+			end
+
+			self.Library:Notify(string.format('Overwrote config %q', name))
+		end)
+
+		section:AddButton('Refresh list', function()
+			Options.SaveManager_ConfigList:SetValues(self:RefreshConfigList())
+			Options.SaveManager_ConfigList:SetValue(nil)
+		end)
+
+		section:AddButton('Set autoload', function()
+			local name = Options.SaveManager_ConfigList.Value
+			if not name then
+				return
+			end
+			writefile(self.Folder .. '/settings/autoload.txt', name)
+			SaveManager.AutoloadLabel:SetText('Current autoload config: ' .. name)
+			self.Library:Notify(string.format('Set %q to auto load', name))
+		end):AddButton('Remove autoload', function()
+			if isfile(self.Folder .. '/settings/autoload.txt') then
+				delfile(self.Folder .. '/settings/autoload.txt')
+			end
+			SaveManager.AutoloadLabel:SetText('Current autoload config: none')
+			self.Library:Notify('removed autoload')
+		end)
+
+		section:AddDivider()
+
+		local syncingTextbox = false
+		local lastAppliedString = nil
+
+		section:AddInput('SaveManager_ConfigString', {
+			Text = 'Paste config',
+			Placeholder = 'Paste CFG1:... or JSON here',
+			Finished = false,
+		})
+
+		section:AddButton('Copy config', function()
+			local exported, err = self:ExportString()
+			if not exported then
+				return self.Library:Notify('Export failed: ' .. tostring(err), 3)
+			end
+
+			local copied = false
+			if typeof(setclipboard) == 'function' then
+				copied = pcall(setclipboard, exported)
+			elseif typeof(toclipboard) == 'function' then
+				copied = pcall(toclipboard, exported)
+			end
+
+			syncingTextbox = true
+			lastAppliedString = exported
+			Options.SaveManager_ConfigString:SetValue(exported)
+			syncingTextbox = false
+
+			if copied then
+				self.Library:Notify('Copied config string to clipboard!', 3)
+			else
+				self.Library:Notify('Clipboard unavailable; config placed in textbox.', 4)
+			end
+		end)
+
+		Options.SaveManager_ConfigString:OnChanged(function(value)
+			if syncingTextbox then return end
+			local trimmed = tostring(value or ''):match('^%s*(.-)%s*$')
+			if trimmed == '' or trimmed == lastAppliedString then return end
+
+			local ok, err = self:ImportString(trimmed)
+			if ok then
+				lastAppliedString = trimmed
+				self.Library:Notify('Applied pasted config!', 2.5)
+			else
+				self.Library:Notify('Invalid config: ' .. tostring(err), 3)
+			end
+		end)
+
+		SaveManager.AutoloadLabel = section:AddLabel('Current autoload config: none', true)
+
+		if isfile(self.Folder .. '/settings/autoload.txt') then
+			local name = readfile(self.Folder .. '/settings/autoload.txt')
+			SaveManager.AutoloadLabel:SetText('Current autoload config: ' .. name)
+		end
+
+		SaveManager:SetIgnoreIndexes({
+			'SaveManager_ConfigList',
+			'SaveManager_ConfigName',
+			'SaveManager_ConfigString',
+		})
+	end
+
+	SaveManager:BuildFolderTree()
 end
-
-function ThemeManager:GetCustomTheme(ThemeName: string)
-    local Path = string.format("%s/themes/%s.json", ThemeManager.Folder, ThemeName)
-    if not isfile(Path) then return nil end
-
-    local Success, Content = pcall(readfile, Path)
-    if not Success then return nil end
-
-    local DecodedSuccess, Decoded = pcall(HttpService.JSONDecode, HttpService, Content)
-    if not DecodedSuccess then return nil end
-
-    return Decoded
-end
-
-function ThemeManager:SaveCustomTheme(ThemeName: string)
-    if ThemeName:gsub(" ", "") == "" then
-        return ThemeManager.Library:Notify("Theme name cannot be empty.")
-    end
-
-    local Theme = {}
-    for _, Field in { "FontColor", "MainColor", "AccentColor", "BackgroundColor", "OutlineColor" } do
-        Theme[Field] = ThemeManager.Library[Field]:ToHex()
-    end
-
-    local Path = string.format("%s/themes/%s.json", ThemeManager.Folder, ThemeName)
-    local Success, Encoded = pcall(HttpService.JSONEncode, HttpService, Theme)
-    if not Success then
-        return ThemeManager.Library:Notify("Failed to encode theme JSON.")
-    end
-
-    writefile(Path, Encoded)
-    ThemeManager.Library:Notify(string.format("Saved custom theme %q", ThemeName))
-end
-
-function ThemeManager:DeleteCustomTheme(ThemeName: string)
-    local Path = string.format("%s/themes/%s.json", ThemeManager.Folder, ThemeName)
-    if isfile(Path) then
-        delfile(Path)
-        ThemeManager.Library:Notify(string.format("Deleted theme %q", ThemeName))
-    end
-end
-
-function ThemeManager:GetCustomThemes()
-    if not isfolder(ThemeManager.Folder .. "/themes") then return {} end
-
-    local Files = listfiles(ThemeManager.Folder .. "/themes")
-    local Themes = {}
-
-    for _, FilePath in Files do
-        local Name = FilePath:match("([^/]+)%.json$") or FilePath:match("([^\\]+)%.json$")
-        if Name then
-            table.insert(Themes, Name)
-        end
-    end
-
-    return Themes
-end
-
-function ThemeManager:ApplyToTab(Tab: any)
-    assert(ThemeManager.Library, "Library is not set. Call ThemeManager:SetLibrary(Library) first.")
-
-    local Groupbox = Tab:AddLeftGroupbox("Theme Manager")
-
-    -- Built-in Themes
-    local BuiltInList = {}
-    for Name in ThemeManager.BuiltInThemes do
-        table.insert(BuiltInList, Name)
-    end
-    table.sort(BuiltInList)
-
-    local ThemeDropdown = Groupbox:AddDropdown("ThemeManager_ThemeList", {
-        Text = "Theme",
-        Values = BuiltInList,
-        Default = ThemeManager.DefaultThemeName or BuiltInList[1]
-    })
-
-    ThemeDropdown:OnChanged(function(Value)
-        ThemeManager:ApplyTheme(Value)
-    end)
-
-    -- Custom Themes
-    Groupbox:AddDivider()
-
-    local CustomThemeInput = Groupbox:AddInput("ThemeManager_CustomThemeName", {
-        Text = "Custom theme name"
-    })
-
-    Groupbox:AddButton("Save custom theme", function()
-        ThemeManager:SaveCustomTheme(CustomThemeInput.Value)
-        ThemeManager:RefreshCustomThemeList()
-    end)
-
-    local CustomThemeDropdown = Groupbox:AddDropdown("ThemeManager_CustomThemeList", {
-        Text = "Custom themes",
-        Values = ThemeManager:GetCustomThemes(),
-        AllowNull = true
-    })
-
-    function ThemeManager:RefreshCustomThemeList()
-        CustomThemeDropdown:SetValues(ThemeManager:GetCustomThemes())
-        CustomThemeDropdown:SetValue(nil)
-    end
-
-    Groupbox:AddButton("Load custom theme", function()
-        if CustomThemeDropdown.Value then
-            ThemeManager:ApplyTheme(CustomThemeDropdown.Value)
-        end
-    end)
-
-    Groupbox:AddButton("Delete custom theme", function()
-        if CustomThemeDropdown.Value then
-            ThemeManager:DeleteCustomTheme(CustomThemeDropdown.Value)
-            ThemeManager:RefreshCustomThemeList()
-        end
-    end)
-
-    Groupbox:AddButton("Refresh list", function()
-        ThemeManager:RefreshCustomThemeList()
-    end)
-
-    -- Theme Color Pickers
-    Groupbox:AddDivider()
-
-    for _, Field in { "FontColor", "MainColor", "AccentColor", "BackgroundColor", "OutlineColor" } do
-        Groupbox:AddLabel(Field):AddColorPicker("ThemeManager_" .. Field, {
-            Default = ThemeManager.Library[Field],
-            Title = Field,
-            Callback = function(Value)
-                ThemeManager.Library[Field] = Value
-                ThemeManager.Library:UpdateColors()
-            end
-        })
-    end
-
-    ThemeManager.AppliedToTab = true
-end
-
-return ThemeManager
+getgenv().SaveManager = SaveManager
+return SaveManager
