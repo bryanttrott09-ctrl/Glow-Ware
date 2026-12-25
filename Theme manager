@@ -75,6 +75,7 @@ local ThemeManager = {} do
 	ThemeManager.Library = nil
 	ThemeManager.DefaultRiskColor = Color3.fromHex('ff4646')
 	ThemeManager.RiskListeners = {}
+	ThemeManager.RiskConfirmTargets = setmetatable({}, { __mode = 'k' })
 	ThemeManager.BuiltInThemes = {
 		['Default'] 		= { 1, httpService:JSONDecode('{"FontColor":"ffffff","MainColor":"181818","AccentColor":"717171","BackgroundColor":"141414","OutlineColor":"1f1f1f","RiskColor":"ff4646"}') },
 		['Primordial'] 		= { 1, httpService:JSONDecode('{"FontColor":"ffffff","MainColor":"181818","AccentColor":"d7a6b0","BackgroundColor":"1f1f1f","OutlineColor":"2a2a2a","RiskColor":"ff4d6d"}') },
@@ -90,6 +91,119 @@ local ThemeManager = {} do
 	local THEME_FIELDS = { 'FontColor', 'MainColor', 'AccentColor', 'BackgroundColor', 'OutlineColor', 'RiskColor' }
 	local applyingScheme = false
 	local updateScheduled = false
+
+	local function resolveTextObjects(target, defaultText)
+		local found = {}
+		local seen = {}
+
+		local function add(inst)
+			if typeof(inst) == 'Instance' and (inst:IsA('TextLabel') or inst:IsA('TextButton')) and not seen[inst] then
+				seen[inst] = true
+				found[#found + 1] = inst
+			end
+		end
+
+		if type(target) == 'table' then
+			add(target.TextLabel)
+			add(target.Label)
+			if typeof(target.Instance) == 'Instance' then
+				add(target.Instance)
+				for _, d in ipairs(target.Instance:GetDescendants()) do
+					if (d:IsA('TextLabel') or d:IsA('TextButton')) and (not defaultText or d.Text == defaultText or d.Text == 'Are you sure?') then
+						add(d)
+					end
+				end
+			end
+		elseif typeof(target) == 'Instance' then
+			add(target)
+			for _, d in ipairs(target:GetDescendants()) do
+				if (d:IsA('TextLabel') or d:IsA('TextButton')) and (not defaultText or d.Text == defaultText or d.Text == 'Are you sure?') then
+					add(d)
+				end
+			end
+		end
+
+		return found
+	end
+
+	function ThemeManager:RegisterRiskConfirm(target, opts)
+		if target == nil then return end
+		opts = opts or {}
+
+		local entry = self.RiskConfirmTargets[target]
+		if not entry then
+			entry = {
+				armed = false,
+				confirmText = opts.ConfirmText or 'Are you sure?',
+				defaultText = opts.DefaultText,
+				originalColors = {},
+			}
+			self.RiskConfirmTargets[target] = entry
+		else
+			if opts.ConfirmText then entry.confirmText = opts.ConfirmText end
+			if opts.DefaultText then entry.defaultText = opts.DefaultText end
+		end
+
+		for _, lbl in ipairs(resolveTextObjects(target, entry.defaultText)) do
+			if entry.originalColors[lbl] == nil then
+				entry.originalColors[lbl] = lbl.TextColor3
+			end
+		end
+
+		if entry.armed then
+			self:ApplyRiskColorToConfirm(target, self:GetRiskColor())
+		end
+
+		return entry
+	end
+
+	function ThemeManager:ApplyRiskColorToConfirm(target, color)
+		local risk = (typeof(color) == 'Color3') and color or self:GetRiskColor()
+		local entry = self.RiskConfirmTargets[target]
+		if not entry or not entry.armed then return end
+
+		if type(target) == 'table' and type(target.SetTextColor) == 'function' then
+			pcall(target.SetTextColor, target, risk)
+		end
+
+		for _, lbl in ipairs(resolveTextObjects(target, entry.defaultText)) do
+			if entry.originalColors[lbl] == nil then
+				entry.originalColors[lbl] = lbl.TextColor3
+			end
+			lbl.TextColor3 = risk
+		end
+	end
+
+	function ThemeManager:SetRiskConfirmState(target, armed, confirmText)
+		if target == nil then return end
+		local entry = self:RegisterRiskConfirm(target, { ConfirmText = confirmText })
+		entry.armed = armed and true or false
+
+		if entry.armed then
+			if type(target) == 'table' and type(target.SetText) == 'function' then
+				pcall(target.SetText, target, entry.confirmText)
+			end
+			for _, lbl in ipairs(resolveTextObjects(target, entry.defaultText)) do
+				if entry.originalColors[lbl] == nil then
+					entry.originalColors[lbl] = lbl.TextColor3
+				end
+				lbl.Text = entry.confirmText
+				lbl.TextColor3 = self:GetRiskColor()
+			end
+		else
+			if entry.defaultText and type(target) == 'table' and type(target.SetText) == 'function' then
+				pcall(target.SetText, target, entry.defaultText)
+			end
+			for lbl, origColor in pairs(entry.originalColors) do
+				if typeof(lbl) == 'Instance' and lbl.Parent then
+					if entry.defaultText and lbl.Text == entry.confirmText then
+						lbl.Text = entry.defaultText
+					end
+					lbl.TextColor3 = origColor
+				end
+			end
+		end
+	end
 
 	function ThemeManager:OnRiskColorChanged(callback)
 		if type(callback) ~= 'function' then return end
@@ -113,6 +227,12 @@ local ThemeManager = {} do
 		local risk = (typeof(color) == 'Color3') and color or self:GetRiskColor()
 		if self.Library then
 			self.Library.RiskColor = risk
+		end
+
+		for target, entry in pairs(self.RiskConfirmTargets) do
+			if entry and entry.armed then
+				self:ApplyRiskColorToConfirm(target, risk)
+			end
 		end
 
 		local saveMgr = (getgenv and getgenv().SaveManager) or SaveManager
