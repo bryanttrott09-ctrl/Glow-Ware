@@ -512,9 +512,14 @@ function Library:UpdateColorsUsingRegistry()
 	end;
 end;
 
--- < CustomCursorGui: Single-Connection Zero-Churn Cursor >
+-- < CustomCursorGui: Crisp High-DPI Cursor (Same Arrow, Max Sharpness) >
 local ARROW_ASSET = 'rbxassetid://4292970642';
 local CURSOR_HOTSPOT_OFFSET = Vector2.new(0, 0);
+
+-- Visual sizing (keeps the exact same footprint while giving cleaner edge definition)
+local ARROW_SIZE = 17;
+local OUTLINE_SIZE = 19.5;
+local HALO_SIZE = 21;
 
 local CursorGui = Instance.new('ScreenGui');
 CursorGui.Name = 'CustomCursorGui';
@@ -533,39 +538,57 @@ local function getPointerLocation()
 	return loc;
 end;
 
-local function makeArrow(size, zIndex, color, name)
+local function applyCrispTextureProps(label)
+	pcall(function()
+		label.ResampleMode = Enum.ResamplerMode.Pixelated;
+	end);
+	label.ScaleType = Enum.ScaleType.Fit;
+end;
+
+local function makeArrow(size, zIndex, color, transparency, name)
 	local label = Instance.new('ImageLabel');
 	label.Name = name;
 	label.BackgroundTransparency = 1;
 	label.Image = ARROW_ASSET;
 	label.ImageColor3 = color;
+	label.ImageTransparency = transparency or 0;
 	label.AnchorPoint = Vector2.new(0.5, 0.5);
 	label.Rotation = -45;
 	label.Size = UDim2.fromOffset(size, size);
 	label.ZIndex = zIndex;
 	label.Visible = false;
+	applyCrispTextureProps(label);
 	label.Parent = CursorGui;
 	return label;
 end;
 
-local CursorOutline = makeArrow(19, 99, Color3.new(0, 0, 0), 'CustomCursorOutline');
-local CursorArrow = makeArrow(17, 100, Library.AccentColor, 'CustomCursorArrow');
+-- Subtle outer feather/halo + crisp black outline + tinted arrow core
+local CursorHalo = makeArrow(HALO_SIZE, 98, Color3.new(0, 0, 0), 0.72, 'CustomCursorHalo');
+local CursorOutline = makeArrow(OUTLINE_SIZE, 99, Color3.new(0, 0, 0), 0, 'CustomCursorOutline');
+local CursorArrow = makeArrow(ARROW_SIZE, 100, Library.AccentColor, 0, 'CustomCursorArrow');
 Library:AddToRegistry(CursorArrow, { ImageColor3 = 'AccentColor'; });
 
 local cursorShowing = false;
 local previousIconEnabled = InputService.MouseIconEnabled;
-local lastCursorPos = Vector2.new(-1, -1);
+local lastCursorPos = Vector2.new(-99999, -99999);
 
 local function placeCursor(point)
-	local rx = math.round(point.X + CURSOR_HOTSPOT_OFFSET.X);
-	local ry = math.round(point.Y + CURSOR_HOTSPOT_OFFSET.Y);
-	if rx == lastCursorPos.X and ry == lastCursorPos.Y then return; end;
-	lastCursorPos = Vector2.new(rx, ry);
+	local x = point.X + CURSOR_HOTSPOT_OFFSET.X;
+	local y = point.Y + CURSOR_HOTSPOT_OFFSET.Y;
 
-	local halfArrow = CursorArrow.Size.X.Offset * 0.5;
-	local halfOutline = CursorOutline.Size.X.Offset * 0.5;
-	CursorArrow.Position = UDim2.fromOffset(rx + halfArrow, ry + halfArrow);
-	CursorOutline.Position = UDim2.fromOffset(rx + halfOutline, ry + halfOutline);
+	-- Subpixel-aware deadzone (avoids redundant property churn on micro-jitter)
+	if math.abs(x - lastCursorPos.X) < 0.05 and math.abs(y - lastCursorPos.Y) < 0.05 then
+		return;
+	end;
+	lastCursorPos = Vector2.new(x, y);
+
+	local halfArrow = ARROW_SIZE * 0.5;
+	local halfOutline = OUTLINE_SIZE * 0.5;
+	local halfHalo = HALO_SIZE * 0.5;
+
+	CursorArrow.Position = UDim2.fromOffset(x + halfArrow, y + halfArrow);
+	CursorOutline.Position = UDim2.fromOffset(x + halfOutline, y + halfOutline);
+	CursorHalo.Position = UDim2.fromOffset(x + halfHalo, y + halfHalo);
 end;
 
 local function forceSystemCursorHidden()
@@ -582,15 +605,20 @@ table.insert(Library.Signals, RenderStepped:Connect(function()
 	forceSystemCursorHidden();
 end));
 
+local function setCursorVisible(visible)
+	CursorHalo.Visible = visible;
+	CursorOutline.Visible = visible;
+	CursorArrow.Visible = visible;
+end;
+
 local function showCustomCursor()
 	if not Library.MenuOpen then return; end;
 	if not cursorShowing then
 		cursorShowing = true;
 		previousIconEnabled = InputService.MouseIconEnabled;
-		CursorOutline.Visible = true;
-		CursorArrow.Visible = true;
+		setCursorVisible(true);
 	end;
-	lastCursorPos = Vector2.new(-1, -1);
+	lastCursorPos = Vector2.new(-99999, -99999);
 	placeCursor(getPointerLocation());
 	forceSystemCursorHidden();
 end;
@@ -603,8 +631,7 @@ local function hideCustomCursor()
 		return;
 	end;
 	cursorShowing = false;
-	CursorOutline.Visible = false;
-	CursorArrow.Visible = false;
+	setCursorVisible(false);
 	InputService.MouseIconEnabled = previousIconEnabled;
 end;
 
