@@ -1,423 +1,251 @@
-local cloneref = (cloneref or clonereference or function(instance: any)
-    return instance
-end)
-local clonefunction = (clonefunction or copyfunction or function(func) 
-    return func 
-end)
+local httpService = game:GetService('HttpService')
+local ThemeManager = {} do
+	ThemeManager.Folder = 'LinoriaLibSettings'
+	-- if not isfolder(ThemeManager.Folder) then makefolder(ThemeManager.Folder) end
 
-local HttpService: HttpService = cloneref(game:GetService("HttpService"))
+	ThemeManager.Library = nil
+	ThemeManager.BuiltInThemes = {
+		['Default'] 		= { 1, httpService:JSONDecode('{"FontColor":"ffffff","MainColor":"181818","AccentColor":"717171","BackgroundColor":"141414","OutlineColor":"1f1f1f"}') },
+		['Primordial'] 		= { 1, httpService:JSONDecode('{"FontColor":"ffffff","MainColor":"181818","AccentColor":"d7a6b0","BackgroundColor":"1f1f1f","OutlineColor":"2a2a2a"}') },
+		['BBot'] 			= { 2, httpService:JSONDecode('{"FontColor":"ffffff","MainColor":"1e1e1e","AccentColor":"7e48a3","BackgroundColor":"232323","OutlineColor":"141414"}') },
+		['Fatality']		= { 3, httpService:JSONDecode('{"FontColor":"ffffff","MainColor":"1e1842","AccentColor":"c50754","BackgroundColor":"191335","OutlineColor":"3c355d"}') },
+		['Jester'] 			= { 4, httpService:JSONDecode('{"FontColor":"ffffff","MainColor":"242424","AccentColor":"db4467","BackgroundColor":"1c1c1c","OutlineColor":"373737"}') },
+		['Mint'] 			= { 5, httpService:JSONDecode('{"FontColor":"ffffff","MainColor":"242424","AccentColor":"3db488","BackgroundColor":"1c1c1c","OutlineColor":"373737"}') },
+		['Tokyo Night'] 	= { 6, httpService:JSONDecode('{"FontColor":"ffffff","MainColor":"191925","AccentColor":"6759b3","BackgroundColor":"16161f","OutlineColor":"323232"}') },
+		['Ubuntu'] 			= { 7, httpService:JSONDecode('{"FontColor":"ffffff","MainColor":"3e3e3e","AccentColor":"e2581e","BackgroundColor":"323232","OutlineColor":"191919"}') },
+		['Quartz'] 			= { 8, httpService:JSONDecode('{"FontColor":"ffffff","MainColor":"232330","AccentColor":"426e87","BackgroundColor":"1d1b26","OutlineColor":"27232f"}') },
+	}
 
-local isfolder, isfile, listfiles = isfolder, isfile, listfiles
-local isfolder_copy, isfile_copy, listfiles_copy = clonefunction(isfolder), clonefunction(isfile), clonefunction(listfiles)
-local isfolder_success, isfolder_error = pcall(function() return isfolder_copy("test" .. tostring(math.random(1000000, 9999999))) end)
+	function ThemeManager:ApplyTheme(theme)
+		local customThemeData = self:GetCustomTheme(theme)
+		local data = customThemeData or self.BuiltInThemes[theme]
 
-if isfolder_success == false or typeof(isfolder_error) ~= "boolean" then
-    isfolder = function(folder)
-        local success, data = pcall(isfolder_copy, folder)
-        return (if success then data else false)
-    end
+		if not data then return end
 
-    isfile = function(file)
-        local success, data = pcall(isfile_copy, file)
-        return (if success then data else false)
-    end
+		-- custom themes are just regular dictionaries instead of an array with { index, dictionary }
 
-    listfiles = function(folder)
-        local success, data = pcall(listfiles_copy, folder)
-        return (if success then data else {})
-    end
+		local scheme = data[2]
+		for idx, col in next, customThemeData or scheme do
+			self.Library[idx] = Color3.fromHex(col)
+			
+			if Options[idx] then
+				Options[idx]:SetValueRGB(Color3.fromHex(col))
+			end
+		end
+
+		self:ThemeUpdate()
+	end
+
+	function ThemeManager:ThemeUpdate()
+		-- This allows us to force apply themes without loading the themes tab :)
+		local options = { "FontColor", "MainColor", "AccentColor", "BackgroundColor", "OutlineColor" }
+		for i, field in next, options do
+			if Options and Options[field] then
+				self.Library[field] = Options[field].Value
+			end
+		end
+
+		self.Library.AccentColorDark = self.Library:GetDarkerColor(self.Library.AccentColor);
+		self.Library:UpdateColorsUsingRegistry()
+	end
+
+	function ThemeManager:LoadDefault()		
+		local theme = 'Default'
+		local content = isfile(self.Folder .. '/themes/default.txt') and readfile(self.Folder .. '/themes/default.txt')
+
+		local isDefault = true
+		if content then
+			if self.BuiltInThemes[content] then
+				theme = content
+			elseif self:GetCustomTheme(content) then
+				theme = content
+				isDefault = false;
+			end
+		elseif self.BuiltInThemes[self.DefaultTheme] then
+		 	theme = self.DefaultTheme
+		end
+
+		if isDefault then
+			Options.ThemeManager_ThemeList:SetValue(theme)
+		else
+			self:ApplyTheme(theme)
+		end
+	end
+
+	function ThemeManager:SaveDefault(theme)
+		writefile(self.Folder .. '/themes/default.txt', theme)
+	end
+
+	function ThemeManager:CreateThemeManager(groupbox)
+		groupbox:AddLabel('Background color'):AddColorPicker('BackgroundColor', { Default = self.Library.BackgroundColor });
+		groupbox:AddLabel('Main color')	:AddColorPicker('MainColor', { Default = self.Library.MainColor });
+		groupbox:AddLabel('Accent color'):AddColorPicker('AccentColor', { Default = self.Library.AccentColor });
+		groupbox:AddLabel('Outline color'):AddColorPicker('OutlineColor', { Default = self.Library.OutlineColor });
+		groupbox:AddLabel('Font color')	:AddColorPicker('FontColor', { Default = self.Library.FontColor });
+
+		local ThemesArray = {}
+		for Name, Theme in next, self.BuiltInThemes do
+			table.insert(ThemesArray, Name)
+		end
+
+		table.sort(ThemesArray, function(a, b) return self.BuiltInThemes[a][1] < self.BuiltInThemes[b][1] end)
+
+		groupbox:AddDivider()
+		groupbox:AddDropdown('ThemeManager_ThemeList', { Text = 'Theme list', Values = ThemesArray, Default = 1 })
+
+		groupbox:AddButton('Set as default', function()
+			self:SaveDefault(Options.ThemeManager_ThemeList.Value)
+			self.Library:Notify(string.format('Set default theme to %q', Options.ThemeManager_ThemeList.Value))
+		end)
+
+		Options.ThemeManager_ThemeList:OnChanged(function()
+			self:ApplyTheme(Options.ThemeManager_ThemeList.Value)
+		end)
+
+		groupbox:AddDivider()
+		groupbox:AddInput('ThemeManager_CustomThemeName', { Text = 'Custom theme name' })
+		groupbox:AddDropdown('ThemeManager_CustomThemeList', { Text = 'Custom themes', Values = self:ReloadCustomThemes(), AllowNull = true, Default = 1 })
+		groupbox:AddDivider()
+		
+		groupbox:AddButton('Save theme', function() 
+			self:SaveCustomTheme(Options.ThemeManager_CustomThemeName.Value)
+
+			Options.ThemeManager_CustomThemeList:SetValues(self:ReloadCustomThemes())
+			Options.ThemeManager_CustomThemeList:SetValue(nil)
+		end):AddButton('Load theme', function() 
+			self:ApplyTheme(Options.ThemeManager_CustomThemeList.Value) 
+		end)
+
+		groupbox:AddButton('Refresh list', function()
+			Options.ThemeManager_CustomThemeList:SetValues(self:ReloadCustomThemes())
+			Options.ThemeManager_CustomThemeList:SetValue(nil)
+		end)
+
+		groupbox:AddButton('Set as default', function()
+			if Options.ThemeManager_CustomThemeList.Value ~= nil and Options.ThemeManager_CustomThemeList.Value ~= '' then
+				self:SaveDefault(Options.ThemeManager_CustomThemeList.Value)
+				self.Library:Notify(string.format('Set default theme to %q', Options.ThemeManager_CustomThemeList.Value))
+			end
+		end)
+
+		ThemeManager:LoadDefault()
+
+		local function UpdateTheme()
+			self:ThemeUpdate()
+		end
+
+		Options.BackgroundColor:OnChanged(UpdateTheme)
+		Options.MainColor:OnChanged(UpdateTheme)
+		Options.AccentColor:OnChanged(UpdateTheme)
+		Options.OutlineColor:OnChanged(UpdateTheme)
+		Options.FontColor:OnChanged(UpdateTheme)
+	end
+
+	function ThemeManager:GetCustomTheme(file)
+		local path = self.Folder .. '/themes/' .. file
+		if not isfile(path) then
+			return nil
+		end
+
+		local data = readfile(path)
+		local success, decoded = pcall(httpService.JSONDecode, httpService, data)
+		
+		if not success then
+			return nil
+		end
+
+		return decoded
+	end
+
+	function ThemeManager:SaveCustomTheme(file)
+		if file:gsub(' ', '') == '' then
+			return self.Library:Notify('Invalid file name for theme (empty)', 3)
+		end
+
+		local theme = {}
+		local fields = { "FontColor", "MainColor", "AccentColor", "BackgroundColor", "OutlineColor" }
+
+		for _, field in next, fields do
+			theme[field] = Options[field].Value:ToHex()
+		end
+
+		writefile(self.Folder .. '/themes/' .. file .. '.json', httpService:JSONEncode(theme))
+	end
+
+	function ThemeManager:ReloadCustomThemes()
+		local list = listfiles(self.Folder .. '/themes')
+
+		local out = {}
+		for i = 1, #list do
+			local file = list[i]
+			if file:sub(-5) == '.json' then
+				-- i hate this but it has to be done ...
+
+				local pos = file:find('.json', 1, true)
+				local char = file:sub(pos, pos)
+
+				while char ~= '/' and char ~= '\\' and char ~= '' do
+					pos = pos - 1
+					char = file:sub(pos, pos)
+				end
+
+				if char == '/' or char == '\\' then
+					table.insert(out, file:sub(pos + 1))
+				end
+			end
+		end
+
+		return out
+	end
+
+	function ThemeManager:SetLibrary(lib)
+		self.Library = lib
+	end
+
+	function ThemeManager:BuildFolderTree()
+		local paths = {}
+
+		-- build the entire tree if a path is like some-hub/phantom-forces
+		-- makefolder builds the entire tree on Synapse X but not other exploits
+
+		local parts = self.Folder:split('/')
+		for idx = 1, #parts do
+			paths[#paths + 1] = table.concat(parts, '/', 1, idx)
+		end
+
+		table.insert(paths, self.Folder .. '/themes')
+		table.insert(paths, self.Folder .. '/settings')
+
+		for i = 1, #paths do
+			local str = paths[i]
+			if not isfolder(str) then
+				makefolder(str)
+			end
+		end
+	end
+
+	function ThemeManager:SetFolder(folder)
+		self.Folder = folder
+		self:BuildFolderTree()
+	end
+
+	function ThemeManager:CreateGroupBox(tab)
+		assert(self.Library, 'Must set ThemeManager.Library first!')
+		return tab:AddLeftGroupbox('Themes')
+	end
+
+	function ThemeManager:ApplyToTab(tab)
+		assert(self.Library, 'Must set ThemeManager.Library first!')
+		local groupbox = self:CreateGroupBox(tab)
+		self:CreateThemeManager(groupbox)
+	end
+
+	function ThemeManager:ApplyToGroupbox(groupbox)
+		assert(self.Library, 'Must set ThemeManager.Library first!')
+		self:CreateThemeManager(groupbox)
+	end
+
+	ThemeManager:BuildFolderTree()
 end
 
-local ThemeManager = {
-    Library = nil,
-    Folder = "LinoriaLibSettings",
-    AppliedToTab = false,
-    DefaultThemeName = nil,
-
-    BuiltInThemes = {
-        ["Default"] = {
-            1,
-            { FontColor = "ffffff", MainColor = "1c1c1c", AccentColor = "0055ff", BackgroundColor = "141414", OutlineColor = "323232" }
-        },
-        ["BBot"] = {
-            2,
-            { FontColor = "ffffff", MainColor = "1e1e1e", AccentColor = "7e48a3", BackgroundColor = "232323", OutlineColor = "141414" }
-        },
-        ["Fatality"] = {
-            3,
-            { FontColor = "ffffff", MainColor = "1e1842", AccentColor = "c50754", BackgroundColor = "191335", OutlineColor = "3c355d" }
-        },
-        ["Jester"] = {
-            4,
-            { FontColor = "ffffff", MainColor = "242424", AccentColor = "db4467", BackgroundColor = "1c1c1c", OutlineColor = "373737" }
-        },
-        ["Mint"] = {
-            5,
-            { FontColor = "ffffff", MainColor = "242424", AccentColor = "3db488", BackgroundColor = "1c1c1c", OutlineColor = "373737" }
-        },
-        ["Tokyo Night"] = {
-            6,
-            { FontColor = "ffffff", MainColor = "191925", AccentColor = "6759b3", BackgroundColor = "16161f", OutlineColor = "323232" }
-        },
-        ["Ubuntu"] = {
-            7,
-            { FontColor = "ffffff", MainColor = "3e3e3e", AccentColor = "e2581e", BackgroundColor = "323232", OutlineColor = "191919" }
-        },
-        ["Quartz"] = {
-            8,
-            { FontColor = "ffffff", MainColor = "232330", AccentColor = "426e87", BackgroundColor = "1d1b26", OutlineColor = "27232f" }
-        }
-    }
-}
-
-function ThemeManager:SetLibrary(Library)
-    ThemeManager.Library = Library
-end
-
-local function GetFolderPath(): false | string
-    if not ThemeManager.Folder or ThemeManager.Folder == "" then
-        return false
-    end
-    return string.format("%s/themes", ThemeManager.Folder)
-end
-
-local function GetThemePath(ThemeName: string): false | string
-    local CurrentThemesPath = GetFolderPath()
-    return if CurrentThemesPath == false then false else string.format("%s/%s.json", CurrentThemesPath, ThemeName)
-end
-
-local function GetDefaultThemePath(): false | string
-    local CurrentThemesPath = GetFolderPath()
-    return if CurrentThemesPath == false then false else string.format("%s/default.txt", CurrentThemesPath)
-end
-
-function ThemeManager:BuildFolderTree()
-    local FolderPath = GetFolderPath()
-    if not FolderPath then return false end
-
-    local Parts = {}
-    local Current = ""
-    for Part in string.gmatch(FolderPath, "[^/]+") do
-        Current = if Current == "" then Part else (Current .. "/" .. Part)
-        table.insert(Parts, Current)
-    end
-
-    for _, Path in Parts do
-        if not isfolder(Path) then
-            makefolder(Path)
-        end
-    end
-
-    return true
-end
-
-function ThemeManager:SetFolder(Folder: string)
-    ThemeManager.Folder = Folder
-    ThemeManager:BuildFolderTree()
-end
-
-function ThemeManager:ReloadCustomThemes()
-    local SettingsPath = GetFolderPath()
-    if not SettingsPath then return {} end
-
-    local Success, Files = pcall(listfiles, SettingsPath)
-    if not (Success and typeof(Files) == "table") then
-        return {}
-    end
-
-    local FileNames = {}
-    for _, FilePath in Files do
-        local RawFileName = FilePath:match("(.+)%..+$")
-        if not RawFileName then continue end
-
-        local Position = RawFileName:gsub("\\", "/"):find("/[^/]*$")
-        local FileName = Position and RawFileName:sub(Position + 1) or RawFileName
-        if not FileName or FileName == "default" then continue end
-
-        table.insert(FileNames, FileName)
-    end
-
-    return FileNames
-end
-
-function ThemeManager:GetCustomTheme(ThemeName: string)
-    local ThemePath = GetThemePath(ThemeName)
-    if not ThemePath or not isfile(ThemePath) then return nil end
-
-    local SuccessRead, Content = pcall(readfile, ThemePath)
-    if not SuccessRead then return nil end
-
-    local SuccessDecode, Decoded = pcall(HttpService.JSONDecode, HttpService, Content)
-    if not SuccessDecode or typeof(Decoded) ~= "table" then return nil end
-
-    return Decoded
-end
-
-function ThemeManager:ApplyThemeData(ThemeData: any)
-    if typeof(ThemeData) ~= "table" then return false end
-
-    local Library = ThemeManager.Library
-    local SchemeIndexes = { "FontColor", "MainColor", "AccentColor", "BackgroundColor", "OutlineColor" }
-
-    for _, Index in SchemeIndexes do
-        if ThemeData[Index] then
-            local SuccessColor, Color = pcall(Color3.fromHex, ThemeData[Index])
-            if SuccessColor then
-                Library.Scheme[Index] = Color
-                if Library.Options[Index] then
-                    Library.Options[Index]:SetValueRGB(Color)
-                end
-            end
-        end
-    end
-
-    Library:UpdateColorsUsingRegistry()
-    return true
-end
-
-function ThemeManager:ApplyTheme(ThemeName: string)
-    if not ThemeName or ThemeName == "" then return false end
-
-    local CustomThemeData = ThemeManager:GetCustomTheme(ThemeName)
-    local Data = CustomThemeData or ThemeManager.BuiltInThemes[ThemeName]
-
-    if not Data then return false end
-
-    local ThemeData = CustomThemeData or Data[2]
-    return ThemeManager:ApplyThemeData(ThemeData)
-end
-
-function ThemeManager:SaveCustomTheme(ThemeName: string)
-    if not ThemeName or ThemeName == "" or string.lower(ThemeName) == "default" then
-        return false, "Invalid theme name"
-    end
-
-    local ThemePath = GetThemePath(ThemeName)
-    if not ThemePath then return false, "Invalid path" end
-
-    ThemeManager:BuildFolderTree()
-
-    local Library = ThemeManager.Library
-    local SchemeIndexes = { "FontColor", "MainColor", "AccentColor", "BackgroundColor", "OutlineColor" }
-    local ThemeData = {}
-
-    for _, SchemeIndex in SchemeIndexes do
-        ThemeData[SchemeIndex] = Library.Options[SchemeIndex].Value:ToHex()
-    end
-
-    local SuccessEncode, EncodedData = pcall(HttpService.JSONEncode, HttpService, ThemeData)
-    if not SuccessEncode then return false, "Failed to encode theme" end
-
-    local SuccessWrite, ErrorMessage = pcall(writefile, ThemePath, EncodedData)
-    if not SuccessWrite then return false, tostring(ErrorMessage) end
-
-    return true
-end
-
-function ThemeManager:Delete(ThemeName: string)
-    local ThemePath = GetThemePath(ThemeName)
-    if not ThemePath or not isfile(ThemePath) then return false end
-
-    local SuccessDelete = pcall(delfile, ThemePath)
-    if not SuccessDelete then return false end
-
-    if ThemeName == ThemeManager.DefaultThemeName then
-        ThemeManager:DeleteDefaultTheme()
-    end
-
-    return true
-end
-
-function ThemeManager:GetDefaultTheme()
-    ThemeManager:BuildFolderTree()
-
-    local DefaultThemePath = GetDefaultThemePath()
-    if not DefaultThemePath or not isfile(DefaultThemePath) then
-        return "none", false
-    end
-
-    local SuccessRead, DefaultThemeName = pcall(readfile, DefaultThemePath)
-    if not (SuccessRead and typeof(DefaultThemeName) == "string") then
-        return "none", false
-    end
-
-    ThemeManager.DefaultThemeName = DefaultThemeName
-    return DefaultThemeName, true
-end
-
-function ThemeManager:SaveDefault(ThemeName: string)
-    ThemeManager:BuildFolderTree()
-
-    local DefaultThemePath = GetDefaultThemePath()
-    if not DefaultThemePath then return false end
-
-    local SuccessWrite = pcall(writefile, DefaultThemePath, ThemeName)
-    if not SuccessWrite then return false end
-
-    ThemeManager.DefaultThemeName = ThemeName
-    return true
-end
-
-function ThemeManager:LoadDefault()
-    local ThemeName, Success = ThemeManager:GetDefaultTheme()
-    if not Success then return end
-
-    ThemeManager:ApplyTheme(ThemeName)
-end
-
-function ThemeManager:DeleteDefaultTheme()
-    ThemeManager:BuildFolderTree()
-
-    local DefaultThemePath = GetDefaultThemePath()
-    if not DefaultThemePath or not isfile(DefaultThemePath) then return false end
-
-    local SuccessDelete = pcall(delfile, DefaultThemePath)
-    if not SuccessDelete then return false end
-
-    ThemeManager.DefaultThemeName = nil
-    return true
-end
-
-function ThemeManager:CreateThemeManager(Groupbox: any)
-    assert(ThemeManager.Library, "Library is not set. Call ThemeManager:SetLibrary(Library) first.")
-
-    local BuiltInThemesNames = {}
-    for Name in ThemeManager.BuiltInThemes do
-        table.insert(BuiltInThemesNames, Name)
-    end
-
-    table.sort(BuiltInThemesNames, function(A, B)
-        return ThemeManager.BuiltInThemes[A][1] < ThemeManager.BuiltInThemes[B][1]
-    end)
-
-    local function CreateColorOption(Text, SchemeIndex)
-        Groupbox:AddLabel(Text):AddColorPicker(SchemeIndex, {
-            Default = ThemeManager.Library.Scheme[SchemeIndex],
-            Title = Text,
-            Callback = function(Value)
-                ThemeManager.Library.Scheme[SchemeIndex] = Value
-                ThemeManager.Library:UpdateColorsUsingRegistry()
-            end
-        })
-    end
-
-    CreateColorOption("Background Color", "BackgroundColor")
-    CreateColorOption("Main Color", "MainColor")
-    CreateColorOption("Accent Color", "AccentColor")
-    CreateColorOption("Outline Color", "OutlineColor")
-    CreateColorOption("Font Color", "FontColor")
-
-    Groupbox:AddDivider()
-
-    local CustomThemeList, CustomThemeName, ThemeList, DefaultThemeLabel
-
-    local function RefreshList()
-        CustomThemeList:SetValues(ThemeManager:ReloadCustomThemes())
-        CustomThemeList:SetValue(nil)
-    end
-
-    local function RefreshDefaultThemeLabel()
-        local DefaultThemeName = ThemeManager:GetDefaultTheme()
-        DefaultThemeLabel:SetText(string.format("Default theme: %s", DefaultThemeName))
-    end
-
-    ThemeList = Groupbox:AddDropdown("ThemeManager_ThemeList", {
-        Text = "Theme list",
-        Values = BuiltInThemesNames,
-        Default = 1,
-        AllowNull = false
-    })
-
-    ThemeList:OnChanged(function()
-        ThemeManager:ApplyTheme(ThemeList.Value)
-    end)
-
-    Groupbox:AddButton("Set as default", function()
-        if ThemeList.Value then
-            ThemeManager:SaveDefault(ThemeList.Value)
-            ThemeManager.Library:Notify(string.format("Set default theme to %q", ThemeList.Value))
-            RefreshDefaultThemeLabel()
-        end
-    end)
-
-    Groupbox:AddDivider()
-
-    CustomThemeName = Groupbox:AddInput("ThemeManager_CustomThemeName", {
-        Text = "Custom theme name"
-    })
-
-    Groupbox:AddButton("Create theme", function()
-        local Name = CustomThemeName.Value
-        if not Name or Name == "" then
-            return ThemeManager.Library:Notify("Theme name cannot be empty.")
-        end
-
-        local Success, ErrorMessage = ThemeManager:SaveCustomTheme(Name)
-        if not Success then
-            return ThemeManager.Library:Notify("Failed to save theme: " .. tostring(ErrorMessage))
-        end
-
-        ThemeManager.Library:Notify(string.format("Created theme %q", Name))
-        RefreshList()
-    end)
-
-    CustomThemeList = Groupbox:AddDropdown("ThemeManager_CustomThemeList", {
-        Text = "Custom themes",
-        Values = ThemeManager:ReloadCustomThemes(),
-        AllowNull = true
-    })
-
-    Groupbox:AddButton("Load theme", function()
-        local Name = CustomThemeList.Value
-        if not Name or Name == "" then
-            return ThemeManager.Library:Notify("Please select a theme.")
-        end
-
-        ThemeManager:ApplyTheme(Name)
-        ThemeManager.Library:Notify(string.format("Loaded theme %q", Name))
-    end)
-
-    Groupbox:AddButton("Overwrite theme", function()
-        local Name = CustomThemeList.Value
-        if not Name or Name == "" then
-            return ThemeManager.Library:Notify("Please select a theme.")
-        end
-
-        ThemeManager:SaveCustomTheme(Name)
-        ThemeManager.Library:Notify(string.format("Overwrote theme %q", Name))
-    end)
-
-    Groupbox:AddButton("Delete theme", function()
-        local Name = CustomThemeList.Value
-        if not Name or Name == "" then
-            return ThemeManager.Library:Notify("Please select a theme.")
-        end
-
-        ThemeManager:Delete(Name)
-        ThemeManager.Library:Notify(string.format("Deleted theme %q", Name))
-        RefreshList()
-        RefreshDefaultThemeLabel()
-    end)
-
-    Groupbox:AddButton("Refresh list", RefreshList)
-
-    DefaultThemeLabel = Groupbox:AddLabel("Default theme: ...", true)
-
-    ThemeManager:LoadDefault()
-    ThemeManager.AppliedToTab = true
-    RefreshDefaultThemeLabel()
-
-    return Groupbox
-end
-
-function ThemeManager:ApplyToTab(Tab: any)
-    local Groupbox = Tab:AddLeftGroupbox("Themes")
-    return ThemeManager:CreateThemeManager(Groupbox)
-end
-
-function ThemeManager:ApplyToGroupbox(Groupbox: any)
-    return ThemeManager:CreateThemeManager(Groupbox)
-end
-
-getgenv().ThemeManager = ThemeManager
 return ThemeManager
