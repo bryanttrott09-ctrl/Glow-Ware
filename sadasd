@@ -416,6 +416,13 @@ local Pointer = {
 	end;
 };
 
+local CORNER_CONFIG = {
+	BR = { pos = UDim2.new(1, -22, 1, -22), dx =  1, dy =  1, px = 0, py = 0 };
+	BL = { pos = UDim2.new(0,   0, 1, -22), dx = -1, dy =  1, px = 1, py = 0 };
+	TR = { pos = UDim2.new(1, -22, 0,   0), dx =  1, dy = -1, px = 0, py = 1 };
+	TL = { pos = UDim2.new(0,   0, 0,   0), dx = -1, dy = -1, px = 1, py = 1 };
+};
+
 local function defaultFollowOutline(kit, target, layer, input, onBegin, onEnd, onStep, onCommit)
 	local outline = Instance.new('Frame');
 	outline.Name = 'ResizeOutline';
@@ -454,18 +461,20 @@ local function defaultFollowOutline(kit, target, layer, input, onBegin, onEnd, o
 	end);
 end;
 
-function ResizeSuite.attachDragResize(kit, target, minimum, layer, pointer, followOutline, onCommitExtra)
+function ResizeSuite.attachDragResize(kit, target, minimum, layer, pointer, followOutline, onCommitExtra, cornerName)
 	local ptr = pointer or Pointer;
 	local follow = followOutline or defaultFollowOutline;
+	local cfg = CORNER_CONFIG[cornerName or 'BR'] or CORNER_CONFIG.BR;
+	local gripSize = 22;
 
 	local region = Instance.new('Frame');
 	region.Name = 'ResizeRegion';
 	region.BackgroundTransparency = 1;
 	region.BorderSizePixel = 0;
 	region.ClipsDescendants = true;
-	region.Size = UDim2.fromOffset(25, 25);
-	region.Position = UDim2.new(1, -25, 1, -25);
-	region.ZIndex = 1;
+	region.Size = UDim2.fromOffset(gripSize, gripSize);
+	region.Position = cfg.pos;
+	region.ZIndex = 5;
 	region.Parent = target;
 
 	local grip = Instance.new('ImageButton');
@@ -473,30 +482,48 @@ function ResizeSuite.attachDragResize(kit, target, minimum, layer, pointer, foll
 	grip.Image = '';
 	grip.BackgroundTransparency = 0.5;
 	grip.BorderSizePixel = 0;
-	grip.Size = UDim2.fromScale(2, 2);
-	grip.ZIndex = 2;
+	grip.Size = UDim2.fromScale(1, 1);
+	grip.ZIndex = 6;
 
-	local corner = Instance.new('UICorner');
-	corner.CornerRadius = UDim.new(0.5, 0);
-	corner.Parent = grip;
+	local cornerRadius = Instance.new('UICorner');
+	cornerRadius.CornerRadius = UDim.new(0, 4);
+	cornerRadius.Parent = grip;
 
 	kit.theme:bind(grip, function() grip.BackgroundColor3 = Library.AccentColor; end);
 	grip.Parent = region;
 
 	kit.scope:connect(grip.InputBegan, function(input)
 		if not ptr.pressed(input) then return; end;
-		local bottomRight = target.AbsolutePosition + target.AbsoluteSize;
-		local offset = Vector2.new(input.Position.X, input.Position.Y) - bottomRight;
+
+		local startAbsSize = target.AbsoluteSize;
+		local startPos = target.Position;
+		local startPointer = Vector2.new(input.Position.X, input.Position.Y);
 
 		follow(kit, target, layer, input, function()
 			grip.BackgroundTransparency = 1;
 		end, function()
 			grip.BackgroundTransparency = 0.5;
 		end, function(outline, point)
-			local size = point - offset - target.AbsolutePosition;
-			outline.Size = UDim2.fromOffset(math.max(size.X, minimum.X), math.max(size.Y, minimum.Y));
+			local delta = point - startPointer;
+
+			local rawW = startAbsSize.X + delta.X * cfg.dx;
+			local rawH = startAbsSize.Y + delta.Y * cfg.dy;
+			local newW = math.max(rawW, minimum.X);
+			local newH = math.max(rawH, minimum.Y);
+
+			local appliedDx = (newW - startAbsSize.X) * cfg.dx;
+			local appliedDy = (newH - startAbsSize.Y) * cfg.dy;
+
+			outline.Size = UDim2.fromOffset(newW, newH);
+			outline.Position = UDim2.new(
+				startPos.X.Scale,
+				startPos.X.Offset + appliedDx * cfg.px,
+				startPos.Y.Scale,
+				startPos.Y.Offset + appliedDy * cfg.py
+			);
 		end, function(outline)
 			target.Size = outline.Size;
+			target.Position = outline.Position;
 			if onCommitExtra then onCommitExtra(outline); end;
 		end);
 	end);
@@ -1369,6 +1396,8 @@ do
 			ZIndex = 16;
 			Parent = PickerFrameInner;
 		});
+	end;
+end;
 
 		local ContextMenu = {};
 		do
