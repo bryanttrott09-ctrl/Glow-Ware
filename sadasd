@@ -1,6 +1,6 @@
 --!native
 --!optimize 2
--- Glow-Ware UI Library (Black + Light Gray Theme + Snowfall + Exact ResizeSuite + CustomCursorGui Arrow + Fixed Dropdowns + Hover-Guarded Toggles + Rivals Label + Animated Controls + Zero-Lag Toggle + Isolated SaveManager/ThemeManager + Active Tab Bar)
+-- Glow-Ware UI Library (Black + Light Gray Theme + Snowfall + Exact ResizeSuite + CustomCursorGui Arrow + Fixed Dropdowns + Hover-Guarded Toggles + Rivals Label + Animated Controls + Zero-Lag Toggle + Isolated SaveManager/ThemeManager + Active Tab Bar + Standalone MobileSupport)
 local HttpService = game:GetService('HttpService');
 local InputService = game:GetService('UserInputService');
 local TextService = game:GetService('TextService');
@@ -32,8 +32,13 @@ local Options = {};
 getgenv().Toggles = Toggles;
 getgenv().Options = Options;
 
+local function IsTouchDevice()
+	return InputService.TouchEnabled and not InputService.KeyboardEnabled;
+end;
+
 local function IsPrimaryInput(input)
-	return input.UserInputType == Enum.UserInputType.MouseButton1;
+	return input.UserInputType == Enum.UserInputType.MouseButton1
+		or input.UserInputType == Enum.UserInputType.Touch;
 end;
 
 local Library = {
@@ -52,6 +57,7 @@ local Library = {
 
 	Black = Color3.new(0, 0, 0);
 	Font = Enum.Font.Code;
+	FontSize = 15;
 
 	OpenedFrames = {};
 	DependencyBoxes = {};
@@ -398,12 +404,12 @@ end;
 local function BindDragLoop(input, onMove, onEnd)
 	local changedConn, endedConn;
 	changedConn = InputService.InputChanged:Connect(function(change)
-		if change.UserInputType == Enum.UserInputType.MouseMovement then
+		if change.UserInputType == Enum.UserInputType.MouseMovement or change.UserInputType == Enum.UserInputType.Touch then
 			onMove(Vector2.new(change.Position.X, change.Position.Y));
 		end;
 	end);
 	endedConn = InputService.InputEnded:Connect(function(endInput)
-		if endInput == input or endInput.UserInputType == Enum.UserInputType.MouseButton1 then
+		if endInput == input or endInput.UserInputType == Enum.UserInputType.MouseButton1 or endInput.UserInputType == Enum.UserInputType.Touch then
 			if changedConn then changedConn:Disconnect(); end;
 			if endedConn then endedConn:Disconnect(); end;
 			if onEnd then onEnd(); end;
@@ -698,13 +704,13 @@ local function applyCursorPositions(x, y)
 end;
 
 local function forceSystemCursorHidden()
-	if cursorShowing and Library.MenuOpen and InputService.MouseIconEnabled then
+	if not IsTouchDevice() and cursorShowing and Library.MenuOpen and InputService.MouseIconEnabled then
 		InputService.MouseIconEnabled = false;
 	end;
 end;
 
 local function stepCursor(dt)
-	if not cursorShowing or not Library.MenuOpen then return; end;
+	if IsTouchDevice() or not cursorShowing or not Library.MenuOpen then return; end;
 	local loc = getPointerLocation();
 	local targetX = loc.X + CURSOR_HOTSPOT_OFFSET.X;
 	local targetY = loc.Y + CURSOR_HOTSPOT_OFFSET.Y;
@@ -738,7 +744,7 @@ local function setCursorVisible(visible)
 end;
 
 local function showCustomCursor()
-	if not Library.MenuOpen then return; end;
+	if IsTouchDevice() or not Library.MenuOpen then return; end;
 	if not cursorShowing then
 		cursorShowing = true;
 		previousIconEnabled = InputService.MouseIconEnabled;
@@ -770,7 +776,7 @@ end;
 CursorGui.Destroying:Connect(hideCustomCursor);
 
 Library.Cursor = {
-	Show = function() if Library.MenuOpen then showCustomCursor(); end; end;
+	Show = function() if Library.MenuOpen and not IsTouchDevice() then showCustomCursor(); end; end;
 	Hide = hideCustomCursor;
 	SetSmoothing = function(val) Library.CursorSmoothing = math.max(0, tonumber(val) or 0); end;
 	Gui = CursorGui;
@@ -878,7 +884,7 @@ function Library:AddToolTip(InfoStr, HoverInstance)
 	local moveConn;
 
 	HoverInstance.MouseEnter:Connect(function()
-		if not Library.MenuOpen or Library:MouseIsOverOpenedFrame() then return; end;
+		if IsTouchDevice() or not Library.MenuOpen or Library:MouseIsOverOpenedFrame() then return; end;
 		IsHovering = true;
 		local loc = getPointerLocation();
 		local clamped = ClampScreenPosition(Vector2.new(loc.X + 15, loc.Y + 12), Tooltip.AbsoluteSize);
@@ -1084,6 +1090,258 @@ Library:GiveSignal(RenderStepped:Connect(function(Delta)
 	end;
 end));
 
+-- < GlowWare Mobile Support (Integrated) >
+local MobileSupport = {};
+
+local function GetLibrary()
+	return (type(getgenv) == 'function' and getgenv().Library) or shared.Library or Library;
+end;
+
+local function CreateElement(className, props)
+	local inst = Instance.new(className);
+	for k, v in next, props do
+		inst[k] = v;
+	end;
+	return inst;
+end;
+
+function MobileSupport.ClampWindowToViewport(windowHolder, paddingX, paddingY)
+	if not InputService.TouchEnabled or not windowHolder then return; end;
+	local camera = workspace.CurrentCamera;
+	if not camera then return; end;
+
+	local vp = camera.ViewportSize;
+	local maxW = math.max(240, vp.X - (paddingX or 20));
+	local maxH = math.max(220, vp.Y - (paddingY or 60));
+
+	local curW = windowHolder.Size.X.Offset > 0 and windowHolder.Size.X.Offset or maxW;
+	local curH = windowHolder.Size.Y.Offset > 0 and windowHolder.Size.Y.Offset or maxH;
+
+	windowHolder.Size = UDim2.fromOffset(math.min(curW, maxW), math.min(curH, maxH));
+end;
+
+function MobileSupport.SyncFontOffsets(library, rootGui)
+	if not library or not rootGui then return; end;
+	for _, descendant in ipairs(rootGui:GetDescendants()) do
+		if descendant:IsA('TextLabel') or descendant:IsA('TextBox') or descendant:IsA('TextButton') then
+			local offset = descendant:GetAttribute('FontSizeOffset');
+			if offset then
+				descendant.TextSize = (library.FontSize or 14) + offset;
+			end;
+		end;
+	end;
+end;
+
+function MobileSupport.Mount(opts)
+	opts = opts or {};
+	if not InputService.TouchEnabled then
+		return nil;
+	end;
+
+	local Lib = opts.Library or GetLibrary();
+	local existing = CoreGui:FindFirstChild('LinoriaMobileUI');
+	if existing then
+		existing:Destroy();
+	end;
+
+	local MobileGui = Instance.new('ScreenGui');
+	MobileGui.Name = 'LinoriaMobileUI';
+	MobileGui.ResetOnSpawn = false;
+	MobileGui.ZIndexBehavior = Enum.ZIndexBehavior.Global;
+	ProtectGui(MobileGui);
+	MobileGui.Parent = CoreGui;
+
+	local BTN_W = opts.ButtonWidth or 88;
+	local BTN_H = opts.ButtonHeight or 30;
+	local BTN_GAP = opts.ButtonGap or 40;
+
+	local accentColor = (Lib and Lib.AccentColor) or Color3.fromRGB(71, 119, 182);
+	local outlineColor = (Lib and Lib.OutlineColor) or Color3.fromRGB(31, 31, 31);
+	local fontSize = (Lib and Lib.FontSize) or 14;
+
+	local function RegisterTheme(inst, props)
+		if Lib and Lib.AddToRegistry then
+			Lib:AddToRegistry(inst, props);
+		end;
+	end;
+
+	local function CreateMobileButton(name, text, startPos)
+		local Outer = CreateElement('Frame', {
+			Name = name .. 'Outer';
+			BackgroundColor3 = outlineColor;
+			BorderSizePixel = 0;
+			Position = startPos;
+			Size = UDim2.new(0, BTN_W, 0, BTN_H);
+			ZIndex = 300;
+			Active = true;
+			Parent = MobileGui;
+		});
+		RegisterTheme(Outer, { BackgroundColor3 = 'OutlineColor' });
+
+		local AccentFrame = CreateElement('Frame', {
+			Name = name .. 'Accent';
+			BackgroundColor3 = accentColor;
+			BorderSizePixel = 0;
+			Position = UDim2.new(0, 1, 0, 1);
+			Size = UDim2.new(1, -2, 1, -2);
+			ZIndex = 301;
+			Parent = Outer;
+		});
+		RegisterTheme(AccentFrame, { BackgroundColor3 = 'AccentColor' });
+
+		local Inner = CreateElement('Frame', {
+			Name = name .. 'Inner';
+			BackgroundColor3 = Color3.fromRGB(8, 8, 12);
+			BorderSizePixel = 0;
+			Position = UDim2.new(0, 1, 0, 1);
+			Size = UDim2.new(1, -2, 1, -2);
+			ZIndex = 302;
+			Parent = AccentFrame;
+		});
+
+		local GradientOverlay = CreateElement('Frame', {
+			Name = name .. 'Gradient';
+			BackgroundColor3 = Color3.new(1, 1, 1);
+			BorderSizePixel = 0;
+			Size = UDim2.new(1, 0, 1, 0);
+			ZIndex = 303;
+			Parent = Inner;
+		});
+		CreateElement('UIGradient', {
+			Transparency = NumberSequence.new({
+				NumberSequenceKeypoint.new(0, 0.90);
+				NumberSequenceKeypoint.new(1, 1.0);
+			});
+			Rotation = 90;
+			Parent = GradientOverlay;
+		});
+
+		local Btn = CreateElement('TextButton', {
+			Name = name .. 'Btn';
+			BackgroundTransparency = 1;
+			Size = UDim2.new(1, 0, 1, 0);
+			Font = Enum.Font.Code;
+			Text = text;
+			TextColor3 = Color3.fromRGB(255, 255, 255);
+			TextSize = fontSize - 1;
+			ZIndex = 304;
+			Active = true;
+			Parent = Inner;
+		});
+		Btn:SetAttribute('FontSizeOffset', -1);
+
+		return Outer, Btn;
+	end;
+
+	local ToggleOuter, ToggleBtn = CreateMobileButton('Toggle', 'Toggle UI', UDim2.new(0, 10, 0, 10));
+	local LockOuter, LockBtn = CreateMobileButton('Lock', 'Unlock UI', UDim2.new(0, 10, 0, 10 + BTN_H + (BTN_GAP - BTN_H)));
+
+	local IsUnlocked = false;
+
+	local function BindMobileButtonAction(Btn, Outer, ClickAction)
+		local dragging = false;
+		local dragInput = nil;
+		local dragStart = nil;
+		local startPos = nil;
+		local hasMoved = false;
+
+		Btn.InputBegan:Connect(function(input)
+			if input.UserInputType == Enum.UserInputType.MouseButton1
+				or input.UserInputType == Enum.UserInputType.Touch then
+				dragging = true;
+				hasMoved = false;
+				dragStart = input.Position;
+				startPos = Outer.Position;
+				dragInput = input;
+
+				local conn;
+				conn = input.Changed:Connect(function()
+					if input.UserInputState == Enum.UserInputState.End then
+						dragging = false;
+						if conn then conn:Disconnect(); end;
+						if not hasMoved then
+							ClickAction();
+						end;
+					end;
+				end);
+			end;
+		end);
+
+		InputService.InputChanged:Connect(function(input)
+			if input == dragInput and dragging then
+				local delta = input.Position - dragStart;
+				if delta.Magnitude > 3 then
+					hasMoved = true;
+				end;
+				if IsUnlocked and hasMoved then
+					Outer.Position = UDim2.new(
+						startPos.X.Scale, startPos.X.Offset + delta.X,
+						startPos.Y.Scale, startPos.Y.Offset + delta.Y
+					);
+				end;
+			end;
+		end);
+	end;
+
+	BindMobileButtonAction(ToggleBtn, ToggleOuter, function()
+		local lib = opts.Library or GetLibrary();
+		if opts.OnToggle then
+			opts.OnToggle();
+		elseif lib and type(lib.Toggle) == 'function' then
+			lib:Toggle();
+		elseif opts.WindowHolder then
+			opts.WindowHolder.Visible = not opts.WindowHolder.Visible;
+		end;
+	end);
+
+	BindMobileButtonAction(LockBtn, LockOuter, function()
+		local lib = opts.Library or GetLibrary();
+		IsUnlocked = not IsUnlocked;
+		LockBtn.Text = IsUnlocked and 'Lock UI' or 'Unlock UI';
+		LockBtn.TextColor3 = IsUnlocked
+			and ((lib and lib.AccentColor) or accentColor)
+			or Color3.fromRGB(255, 255, 255);
+	end);
+
+	if Lib and type(Lib.SetFontSize) == 'function' and not Lib._MobileFontHooked then
+		Lib._MobileFontHooked = true;
+		local origSetFontSize = Lib.SetFontSize;
+		Lib.SetFontSize = function(self, size)
+			origSetFontSize(self, size);
+			MobileSupport.SyncFontOffsets(self, MobileGui);
+		end;
+	end;
+
+	if opts.WindowHolder then
+		MobileSupport.ClampWindowToViewport(opts.WindowHolder);
+	end;
+
+	local api = {
+		Gui = MobileGui;
+		ToggleOuter = ToggleOuter;
+		ToggleBtn = ToggleBtn;
+		LockOuter = LockOuter;
+		LockBtn = LockBtn;
+		IsUnlocked = function() return IsUnlocked; end;
+		Destroy = function()
+			if MobileGui then MobileGui:Destroy(); end;
+		end;
+	};
+
+	if type(getgenv) == 'function' then
+		getgenv().GlowWareMobile = api;
+	end;
+
+	return api;
+end;
+
+function Library:SetFontSize(size)
+	Library.FontSize = tonumber(size) or 14;
+	MobileSupport.SyncFontOffsets(Library, ScreenGui);
+end;
+
+Library.MobileSupport = MobileSupport;
+
 function Library:Unload()
 	Library.MenuOpen = false;
 	RefreshSnowVisibility();
@@ -1097,6 +1355,9 @@ function Library:Unload()
 		if Particle and Particle.Frame then Particle.Frame:Destroy(); end;
 	end;
 	if Library.OnUnload then Library.OnUnload(); end;
+	if getgenv().GlowWareMobile and getgenv().GlowWareMobile.Destroy then
+		pcall(getgenv().GlowWareMobile.Destroy);
+	end;
 	ScreenGui:Destroy();
 	CursorGui:Destroy();
 end;
@@ -1944,6 +2205,8 @@ do
 							Key = 'MB1';
 						elseif Captured.UserInputType == Enum.UserInputType.MouseButton2 then
 							Key = 'MB2';
+						elseif Captured.UserInputType == Enum.UserInputType.Touch then
+							Key = 'Touch';
 						end;
 
 						DisplayLabel.Text = Key or 'None';
@@ -2494,7 +2757,7 @@ do
 		end;
 
 		ToggleRegion.MouseEnter:Connect(function()
-			if Library:MouseIsOverOpenedFrame() then return; end;
+			if IsTouchDevice() or Library:MouseIsOverOpenedFrame() then return; end;
 			HoveringToggle = true;
 			ToggleOuter.BorderColor3 = Library.AccentColor;
 			Toggle:Display();
@@ -4053,9 +4316,17 @@ function Library:CreateWindow(...)
 		end;
 	end));
 
+	Window.Holder = Outer;
+
+	if Config.MobileSupport ~= false then
+		local mobileOpts = type(Config.MobileOptions) == 'table' and Config.MobileOptions or {};
+		mobileOpts.Library = Library;
+		mobileOpts.WindowHolder = Outer;
+		Window.Mobile = MobileSupport.Mount(mobileOpts);
+	end;
+
 	if Config.AutoShow then task.defer(function() Library:Toggle(); end); end;
 
-	Window.Holder = Outer;
 	return Window;
 end;
 
@@ -4270,4 +4541,5 @@ Library:GiveSignal(Players.PlayerRemoving:Connect(OnPlayerChange));
 getgenv().Library = Library;
 getgenv().SaveManager = SaveManager;
 getgenv().ThemeManager = ThemeManager;
+getgenv().MobileSupport = MobileSupport;
 return Library;
