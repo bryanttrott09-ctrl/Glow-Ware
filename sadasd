@@ -1,6 +1,3 @@
---!native
---!optimize 2
--- Glow-Ware UI Library (Black + Light Gray Theme + Snowfall + Exact ResizeSuite + CustomCursorGui Arrow + Fixed Dropdowns + Hover-Guarded Toggles + Rivals Label + Smooth Animations + Zero-Lag Toggle + Isolated SaveManager/ThemeManager + Active Tab Bar + Standalone MobileSupport)
 local HttpService = game:GetService('HttpService');
 local InputService = game:GetService('UserInputService');
 local TextService = game:GetService('TextService');
@@ -73,7 +70,6 @@ local Library = {
 	NotifyOnError = true;
 	GameName = 'Rivals';
 
-	-- 0 = instant 1:1 raw lock; ~28-45 = silky high-FPS glide
 	CursorSmoothing = 36;
 
 	IsLoading = false;
@@ -425,7 +421,6 @@ local function BindDragLoop(input, onMove, onEnd)
 	Library:GiveSignal(endedConn);
 end;
 
--- < Unified ResizeSuite >
 local ResizeSuite = {};
 local Pointer = {
 	pressed = function(input)
@@ -641,7 +636,6 @@ function Library:UpdateColorsUsingRegistry()
 	end;
 end;
 
--- < CustomCursorGui: Smooth High-DPI Cursor (PC only) >
 local ARROW_ASSET = 'rbxassetid://4292970642';
 local CURSOR_HOTSPOT_OFFSET = Vector2.new(0, 0);
 
@@ -944,7 +938,6 @@ function Library:OnHighlight(HighlightInstance, Target, Properties, PropertiesDe
 	end);
 end;
 
--- < Backdrop & Snowfall >
 local BackdropDim = Library:Create('Frame', {
 	Name = 'BackdropDim';
 	BackgroundColor3 = Color3.new(0, 0, 0);
@@ -1096,7 +1089,6 @@ Library:GiveSignal(RenderStepped:Connect(function(Delta)
 	end;
 end));
 
--- < GlowWare Mobile Support (Integrated) >
 local MobileSupport = {};
 
 local function GetLibrary()
@@ -1375,7 +1367,6 @@ Library:GiveSignal(ScreenGui.DescendantRemoving:Connect(function(Inst)
 	Library.ColorPickerFrames[Inst] = nil;
 end));
 
--- < Addons >
 local BaseAddons = {};
 
 do
@@ -2266,7 +2257,6 @@ do
 	end;
 end;
 
--- < Groupboxes >
 local BaseGroupbox = {};
 
 do
@@ -3215,7 +3205,6 @@ do
 		return DualSlider;
 	end;
 
-	-- Pooled Dropdown (keeps original animations/arrow, zero-freeze on SetValue & chained dropdowns)
 	function Funcs:AddDropdown(Idx, Info)
 		if Info.SpecialType == 'Player' then
 			Info.Values = GetPlayersString();
@@ -3662,7 +3651,6 @@ do
 	end;
 end;
 
--- < Watermark, Keybinds, Notifications >
 do
 	Library.NotificationArea = Library:Create('Frame', {
 		BackgroundTransparency = 1;
@@ -4344,9 +4332,6 @@ function Library:CreateWindow(...)
 	return Window;
 end;
 
--- ============================================================================
--- SaveManager (Saves ALL controls & ALL dropdowns; NEVER touches ThemeManager)
--- ============================================================================
 local SaveManager = {
 	Folder = 'GlowWare/Configs';
 	AutoSave = false;
@@ -4497,9 +4482,6 @@ end;
 
 Library.SaveManager = SaveManager;
 
--- ============================================================================
--- ThemeManager (Separate from SaveManager; only updates theme colors)
--- ============================================================================
 local ThemeManager = {
 	Folder = 'GlowWare/Themes';
 	BuiltInThemes = {
