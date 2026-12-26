@@ -1,6 +1,6 @@
 --!native
 --!optimize 2
--- Glow-Ware UI Library (Black + Light Gray Theme + Snowfall + Exact ResizeSuite + CustomCursorGui Arrow + Fixed Dropdowns + Hover-Guarded Toggles + Rivals Label + Animated Controls + Zero-Lag Toggle + Isolated SaveManager/ThemeManager + Active Tab Bar + Custom Mobile Dock)
+-- Glow-Ware UI Library (Black + Light Gray Theme + Snowfall + Exact ResizeSuite + CustomCursorGui Arrow + Fixed Dropdowns + Hover-Guarded Toggles + Rivals Label + Animated Controls + Zero-Lag Toggle + Isolated SaveManager/ThemeManager + Active Tab Bar)
 local HttpService = game:GetService('HttpService');
 local InputService = game:GetService('UserInputService');
 local TextService = game:GetService('TextService');
@@ -32,13 +32,8 @@ local Options = {};
 getgenv().Toggles = Toggles;
 getgenv().Options = Options;
 
-local function IsTouchDevice()
-	return InputService.TouchEnabled and not InputService.KeyboardEnabled;
-end;
-
 local function IsPrimaryInput(input)
-	return input.UserInputType == Enum.UserInputType.MouseButton1
-		or input.UserInputType == Enum.UserInputType.Touch;
+	return input.UserInputType == Enum.UserInputType.MouseButton1;
 end;
 
 local Library = {
@@ -68,7 +63,6 @@ local Library = {
 	BackdropTransparency = 0.40;
 	WireframeDrag = true;
 	MenuOpen = false;
-	UILocked = false;
 	SnowDensity = 35;
 	NotifyOnError = true;
 	GameName = 'Rivals';
@@ -404,12 +398,12 @@ end;
 local function BindDragLoop(input, onMove, onEnd)
 	local changedConn, endedConn;
 	changedConn = InputService.InputChanged:Connect(function(change)
-		if change.UserInputType == Enum.UserInputType.MouseMovement or change.UserInputType == Enum.UserInputType.Touch then
+		if change.UserInputType == Enum.UserInputType.MouseMovement then
 			onMove(Vector2.new(change.Position.X, change.Position.Y));
 		end;
 	end);
 	endedConn = InputService.InputEnded:Connect(function(endInput)
-		if endInput == input or endInput.UserInputType == Enum.UserInputType.MouseButton1 or endInput.UserInputType == Enum.UserInputType.Touch then
+		if endInput == input or endInput.UserInputType == Enum.UserInputType.MouseButton1 then
 			if changedConn then changedConn:Disconnect(); end;
 			if endedConn then endedConn:Disconnect(); end;
 			if onEnd then onEnd(); end;
@@ -495,7 +489,6 @@ function ResizeSuite.attachDragResize(kit, target, minimum, layer, pointer, foll
 	grip.Parent = region;
 
 	kit.scope:connect(grip.InputBegan, function(input)
-		if Library.UILocked then return; end;
 		if not ptr.pressed(input) then return; end;
 		local bottomRight = target.AbsolutePosition + target.AbsoluteSize;
 		local offset = Vector2.new(input.Position.X, input.Position.Y) - bottomRight;
@@ -519,10 +512,6 @@ function ResizeSuite.attachDragResize(kit, target, minimum, layer, pointer, foll
 			if onCommitExtra then onCommitExtra(outline); end;
 		end);
 	end);
-
-	Library:GiveSignal(InputService:GetPropertyChangedSignal('TouchEnabled'):Connect(function()
-		region.Visible = not Library.UILocked;
-	end));
 
 	return region;
 end;
@@ -709,13 +698,13 @@ local function applyCursorPositions(x, y)
 end;
 
 local function forceSystemCursorHidden()
-	if not IsTouchDevice() and cursorShowing and Library.MenuOpen and InputService.MouseIconEnabled then
+	if cursorShowing and Library.MenuOpen and InputService.MouseIconEnabled then
 		InputService.MouseIconEnabled = false;
 	end;
 end;
 
 local function stepCursor(dt)
-	if IsTouchDevice() or not cursorShowing or not Library.MenuOpen then return; end;
+	if not cursorShowing or not Library.MenuOpen then return; end;
 	local loc = getPointerLocation();
 	local targetX = loc.X + CURSOR_HOTSPOT_OFFSET.X;
 	local targetY = loc.Y + CURSOR_HOTSPOT_OFFSET.Y;
@@ -749,7 +738,7 @@ local function setCursorVisible(visible)
 end;
 
 local function showCustomCursor()
-	if IsTouchDevice() or not Library.MenuOpen then return; end;
+	if not Library.MenuOpen then return; end;
 	if not cursorShowing then
 		cursorShowing = true;
 		previousIconEnabled = InputService.MouseIconEnabled;
@@ -781,7 +770,7 @@ end;
 CursorGui.Destroying:Connect(hideCustomCursor);
 
 Library.Cursor = {
-	Show = function() if Library.MenuOpen and not IsTouchDevice() then showCustomCursor(); end; end;
+	Show = function() if Library.MenuOpen then showCustomCursor(); end; end;
 	Hide = hideCustomCursor;
 	SetSmoothing = function(val) Library.CursorSmoothing = math.max(0, tonumber(val) or 0); end;
 	Gui = CursorGui;
@@ -792,7 +781,6 @@ function Library:MakeWireframeDraggable(Target, Cutoff, IsWindow)
 	Target.Active = true;
 
 	Library:GiveSignal(Target.InputBegan:Connect(function(Input)
-		if Library.UILocked then return; end;
 		if IsPrimaryInput(Input) then
 			local StartPos = Target.Position;
 			local DragStart = Input.Position;
@@ -890,7 +878,7 @@ function Library:AddToolTip(InfoStr, HoverInstance)
 	local moveConn;
 
 	HoverInstance.MouseEnter:Connect(function()
-		if IsTouchDevice() or not Library.MenuOpen or Library:MouseIsOverOpenedFrame() then return; end;
+		if not Library.MenuOpen or Library:MouseIsOverOpenedFrame() then return; end;
 		IsHovering = true;
 		local loc = getPointerLocation();
 		local clamped = ClampScreenPosition(Vector2.new(loc.X + 15, loc.Y + 12), Tooltip.AbsoluteSize);
@@ -1096,222 +1084,6 @@ Library:GiveSignal(RenderStepped:Connect(function(Delta)
 	end;
 end));
 
--- < Mobile Dock Controls (Themed Split-Rail Deck: Open/Close UI + Lock UI) >
-local MobileControlsGui = Instance.new('ScreenGui');
-ProtectGui(MobileControlsGui);
-MobileControlsGui.Name = 'GlowWare_MobileControls';
-MobileControlsGui.ResetOnSpawn = false;
-MobileControlsGui.IgnoreGuiInset = true;
-MobileControlsGui.ZIndexBehavior = Enum.ZIndexBehavior.Global;
-MobileControlsGui.DisplayOrder = 1000001;
-MobileControlsGui.Parent = CoreGui;
-
-local MobileDock = Library:Create('Frame', {
-	Name = 'MobileDock';
-	AnchorPoint = Vector2.new(0, 0.5);
-	Position = UDim2.fromOffset(14, 240);
-	Size = UDim2.fromOffset(184, 44);
-	BackgroundColor3 = Library.MainColor;
-	BorderSizePixel = 0;
-	ZIndex = 10;
-	Parent = MobileControlsGui;
-});
-Library:ApplyCorner(MobileDock, 5);
-local MobileDockStroke = Library:ApplyBorder(MobileDock, 'OutlineColor', 1.25, 0.25);
-Library:AddToRegistry(MobileDock, { BackgroundColor3 = 'MainColor'; });
-
-local MobileDockTopBar = Library:Create('Frame', {
-	Name = 'TopAccent';
-	BackgroundColor3 = Library.AccentColor;
-	BorderSizePixel = 0;
-	Position = UDim2.new(0, 4, 0, 0);
-	Size = UDim2.new(1, -8, 0, 2);
-	ZIndex = 12;
-	Parent = MobileDock;
-});
-Library:ApplyCorner(MobileDockTopBar, 2);
-Library:AddToRegistry(MobileDockTopBar, { BackgroundColor3 = 'AccentColor'; });
-
-local MobileGripRail = Library:Create('Frame', {
-	Name = 'GripRail';
-	BackgroundColor3 = Library.BackgroundColor;
-	BorderSizePixel = 0;
-	Position = UDim2.new(0, 2, 0, 2);
-	Size = UDim2.new(0, 14, 1, -4);
-	ZIndex = 11;
-	Parent = MobileDock;
-});
-Library:AddToRegistry(MobileGripRail, { BackgroundColor3 = 'BackgroundColor'; });
-
-for idx = 0, 2 do
-	local dot = Library:Create('Frame', {
-		Name = 'GripDot_' .. tostring(idx);
-		AnchorPoint = Vector2.new(0.5, 0.5);
-		BackgroundColor3 = Library.OutlineColor;
-		BorderSizePixel = 0;
-		Position = UDim2.new(0.5, 0, 0.5, (idx - 1) * 7);
-		Size = UDim2.fromOffset(3, 3);
-		ZIndex = 12;
-		Parent = MobileGripRail;
-	});
-	Library:ApplyCorner(dot, 2);
-	Library:AddToRegistry(dot, { BackgroundColor3 = 'OutlineColor'; });
-end;
-
-local MobileDeckHolder = Library:Create('Frame', {
-	Name = 'DeckHolder';
-	BackgroundTransparency = 1;
-	Position = UDim2.new(0, 18, 0, 5);
-	Size = UDim2.new(1, -22, 1, -9);
-	ZIndex = 11;
-	Parent = MobileDock;
-});
-
-local function CreateDockTrigger(name, titleText, xOffset, width)
-	local slot = Library:Create('TextButton', {
-		Name = name;
-		Position = UDim2.fromOffset(xOffset, 0);
-		Size = UDim2.fromOffset(width, 34);
-		BackgroundColor3 = Library.BackgroundColor;
-		BorderSizePixel = 0;
-		Text = '';
-		AutoButtonColor = false;
-		ZIndex = 12;
-		Parent = MobileDeckHolder;
-	});
-	Library:ApplyCorner(slot, 4);
-	local stroke = Library:ApplyBorder(slot, 'OutlineColor', 1, 0.42);
-	Library:AddToRegistry(slot, { BackgroundColor3 = 'BackgroundColor'; });
-
-	local rail = Library:Create('Frame', {
-		Name = 'StatusRail';
-		BackgroundColor3 = Library.OutlineColor;
-		BorderSizePixel = 0;
-		Position = UDim2.new(0, 2, 0, 5);
-		Size = UDim2.new(0, 3, 1, -10);
-		ZIndex = 13;
-		Parent = slot;
-	});
-	Library:ApplyCorner(rail, 2);
-
-	local led = Library:Create('Frame', {
-		Name = 'Led';
-		AnchorPoint = Vector2.new(1, 0.5);
-		BackgroundColor3 = Library.MutedTextColor;
-		BorderSizePixel = 0;
-		Position = UDim2.new(1, -7, 0.5, 0);
-		Size = UDim2.fromOffset(5, 5);
-		ZIndex = 14;
-		Parent = slot;
-	});
-	Library:ApplyCorner(led, 3);
-
-	local caption = Library:CreateLabel({
-		Position = UDim2.new(0, 9, 0, 2);
-		Size = UDim2.new(1, -22, 0, 14);
-		Text = titleText;
-		TextSize = 11;
-		TextColor3 = Library.MutedTextColor;
-		TextXAlignment = Enum.TextXAlignment.Left;
-		ZIndex = 13;
-		Parent = slot;
-	});
-	Library:RemoveFromRegistry(caption);
-	Library:AddToRegistry(caption, { TextColor3 = 'MutedTextColor'; });
-
-	local stateLabel = Library:CreateLabel({
-		Position = UDim2.new(0, 9, 0, 16);
-		Size = UDim2.new(1, -22, 0, 15);
-		Text = 'OFF';
-		TextSize = 12;
-		TextColor3 = Library.FontColor;
-		TextXAlignment = Enum.TextXAlignment.Left;
-		ZIndex = 13;
-		Parent = slot;
-	});
-	Library:RemoveFromRegistry(stateLabel);
-	Library:AddToRegistry(stateLabel, { TextColor3 = 'FontColor'; });
-
-	slot.MouseEnter:Connect(function()
-		if IsTouchDevice() then return; end;
-		Tween(slot, 0.12, { BackgroundColor3 = Library.ElevatedColor });
-		Tween(stroke, 0.12, { Transparency = 0.1 });
-	end);
-	slot.MouseLeave:Connect(function()
-		Tween(slot, 0.14, { BackgroundColor3 = Library.BackgroundColor });
-		Tween(stroke, 0.14, { Transparency = 0.42 });
-	end);
-	slot.InputBegan:Connect(function(input)
-		if IsPrimaryInput(input) then
-			Tween(slot, 0.08, { BackgroundColor3 = Library:GetLighterColor(Library.ElevatedColor, 1.2) });
-		end;
-	end);
-	slot.InputEnded:Connect(function(input)
-		if IsPrimaryInput(input) then
-			Tween(slot, 0.14, { BackgroundColor3 = Library.BackgroundColor });
-		end;
-	end);
-
-	return slot, stroke, rail, led, stateLabel;
-end;
-
-local ToggleUiBtn, ToggleUiStroke, ToggleUiRail, ToggleUiLed, ToggleUiState = CreateDockTrigger('ToggleUI', 'MENU', 0, 81);
-
-local DockDivider = Library:Create('Frame', {
-	Name = 'Divider';
-	BackgroundColor3 = Library.OutlineColor;
-	BackgroundTransparency = 0.45;
-	BorderSizePixel = 0;
-	Position = UDim2.new(0, 84, 0, 6);
-	Size = UDim2.new(0, 1, 1, -12);
-	ZIndex = 12;
-	Parent = MobileDeckHolder;
-});
-Library:AddToRegistry(DockDivider, { BackgroundColor3 = 'OutlineColor'; });
-
-local LockUiBtn, LockUiStroke, LockUiRail, LockUiLed, LockUiState = CreateDockTrigger('LockUI', 'INPUT', 88, 74);
-
--- Allow dragging the dock itself (unless locked)
-Library:MakeWireframeDraggable(MobileDock, 44, false);
-
-local function SyncMobileDockVisuals()
-	local menuOpen = not not Library.MenuOpen;
-	local locked = not not Library.UILocked;
-
-	ToggleUiState.Text = menuOpen and 'ON' or 'OFF';
-	ToggleUiState.TextColor3 = menuOpen and Library.AccentColor or Library.FontColor;
-	Tween(ToggleUiRail, 0.14, { BackgroundColor3 = menuOpen and Library.AccentColor or Library.OutlineColor });
-	Tween(ToggleUiLed, 0.14, { BackgroundColor3 = menuOpen and Library.AccentColor or Library.MutedTextColor });
-	ToggleUiStroke.Color = menuOpen and Library.AccentColor or Library.OutlineColor;
-	ToggleUiStroke.Transparency = menuOpen and 0.12 or 0.42;
-
-	LockUiState.Text = locked and 'LOCKED' or 'OPEN';
-	LockUiState.TextColor3 = locked and Library.RiskColor or Library.FontColor;
-	Tween(LockUiRail, 0.14, { BackgroundColor3 = locked and Library.RiskColor or Library.OutlineColor });
-	Tween(LockUiLed, 0.14, { BackgroundColor3 = locked and Library.RiskColor or Library.MutedTextColor });
-	LockUiStroke.Color = locked and Library.RiskColor or Library.OutlineColor;
-	LockUiStroke.Transparency = locked and 0.12 or 0.42;
-
-	MobileDockStroke.Color = locked and Library.RiskColor or Library.OutlineColor;
-	MobileDockStroke.Transparency = locked and 0.12 or 0.25;
-end;
-
-function Library:SetUILocked(Locked)
-	Library.UILocked = not not Locked;
-	SyncMobileDockVisuals();
-	Library:Notify(Library.UILocked and 'UI Locked' or 'UI Unlocked', 1.6);
-end;
-
-ToggleUiBtn.MouseButton1Click:Connect(function()
-	if Library.Toggle then Library:Toggle(); end;
-end);
-
-LockUiBtn.MouseButton1Click:Connect(function()
-	Library:SetUILocked(not Library.UILocked);
-end);
-
-SyncMobileDockVisuals();
-
 function Library:Unload()
 	Library.MenuOpen = false;
 	RefreshSnowVisibility();
@@ -1327,7 +1099,6 @@ function Library:Unload()
 	if Library.OnUnload then Library.OnUnload(); end;
 	ScreenGui:Destroy();
 	CursorGui:Destroy();
-	MobileControlsGui:Destroy();
 end;
 
 function Library:OnUnload(Callback) Library.OnUnload = Callback; end;
@@ -2173,8 +1944,6 @@ do
 							Key = 'MB1';
 						elseif Captured.UserInputType == Enum.UserInputType.MouseButton2 then
 							Key = 'MB2';
-						elseif Captured.UserInputType == Enum.UserInputType.Touch then
-							Key = 'Touch';
 						end;
 
 						DisplayLabel.Text = Key or 'None';
@@ -2725,7 +2494,7 @@ do
 		end;
 
 		ToggleRegion.MouseEnter:Connect(function()
-			if IsTouchDevice() or Library:MouseIsOverOpenedFrame() then return; end;
+			if Library:MouseIsOverOpenedFrame() then return; end;
 			HoveringToggle = true;
 			ToggleOuter.BorderColor3 = Library.AccentColor;
 			Toggle:Display();
@@ -3926,14 +3695,7 @@ function Library:CreateWindow(...)
 	if typeof(Config.Size) ~= 'UDim2' then Config.Size = UDim2.fromOffset(560, 610); end;
 	if Config.WireframeDrag ~= nil then Library.WireframeDrag = Config.WireframeDrag; end;
 
-	-- Keep UI at its smallest allowed resize floor (clamped to viewport on mobile)
 	local MinSize = typeof(Config.MinSize) == 'Vector2' and Config.MinSize or Vector2.new(400, 380);
-	if IsTouchDevice() then
-		Config.Size = UDim2.fromOffset(
-			math.clamp(Config.Size.X.Offset, MinSize.X, math.max(MinSize.X, ViewportSize.X - 24)),
-			math.clamp(Config.Size.Y.Offset, MinSize.Y, math.max(MinSize.Y, ViewportSize.Y - 24))
-		);
-	end;
 	if Config.Center then Config.AnchorPoint = Vector2.new(0.5, 0.5); Config.Position = UDim2.fromScale(0.5, 0.5); end;
 
 	local Window = { Tabs = {}; };
@@ -4260,7 +4022,6 @@ function Library:CreateWindow(...)
 
 		local FadeTime = math.clamp(tonumber(Config.MenuFadeTime) or 0.14, 0.08, 0.22);
 		Library:SetMenuOpenState(Toggled, FadeTime);
-		SyncMobileDockVisuals();
 
 		if Toggled then
 			WindowScale.Scale = 0.96;
@@ -4487,7 +4248,6 @@ function ThemeManager:ApplyTheme(theme)
 			if typeof(v) == 'Color3' then Library[k] = v; end;
 		end;
 		Library:UpdateColorsUsingRegistry();
-		SyncMobileDockVisuals();
 		Library.IsLoading = false;
 		Library:Notify('Theme applied.', 2);
 	end);
