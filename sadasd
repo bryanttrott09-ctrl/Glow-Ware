@@ -1,6 +1,6 @@
 --!native
 --!optimize 2
--- Glow-Ware UI Library (Black + Light Gray Theme + Snowfall + Exact ResizeSuite + CustomCursorGui Arrow + Fixed Dropdowns + Hover-Guarded Toggles + Rivals Label + Animated Controls + Zero-Lag Toggle + Isolated SaveManager/ThemeManager + Active Tab Bar + Standalone MobileSupport)
+-- Glow-Ware UI Library (Black + Light Gray Theme + Snowfall + Exact ResizeSuite + CustomCursorGui Arrow + Fixed Dropdowns + Hover-Guarded Toggles + Rivals Label + Smooth Animations + Zero-Lag Toggle + Isolated SaveManager/ThemeManager + Active Tab Bar + Standalone MobileSupport)
 local HttpService = game:GetService('HttpService');
 local InputService = game:GetService('UserInputService');
 local TextService = game:GetService('TextService');
@@ -95,12 +95,13 @@ end;
 
 local TweenInfoCache = {};
 local ActiveTweens = setmetatable({}, { __mode = 'k' });
+local TweenTokens = setmetatable({}, { __mode = 'k' });
 
 local function GetTweenInfo(Time, Style, Direction)
-	local t = Time or 0.12;
+	local t = math.clamp(tonumber(Time) or 0.14, 0.02, 1.5);
 	local s = Style or Enum.EasingStyle.Quint;
 	local d = Direction or Enum.EasingDirection.Out;
-	local key = tostring(t) .. '_' .. tostring(s.Value) .. '_' .. tostring(d.Value);
+	local key = string.format('%.3f_%d_%d', t, s.Value, d.Value);
 	local info = TweenInfoCache[key];
 	if not info then
 		info = TweenInfo.new(t, s, d);
@@ -109,25 +110,30 @@ local function GetTweenInfo(Time, Style, Direction)
 	return info;
 end;
 
-local BackdropOpenInfo = TweenInfo.new(0.14, Enum.EasingStyle.Quint, Enum.EasingDirection.Out);
-local BackdropCloseInfo = TweenInfo.new(0.10, Enum.EasingStyle.Quad, Enum.EasingDirection.In);
+local BackdropOpenInfo = TweenInfo.new(0.20, Enum.EasingStyle.Quint, Enum.EasingDirection.Out);
+local BackdropCloseInfo = TweenInfo.new(0.14, Enum.EasingStyle.Quad, Enum.EasingDirection.In);
 
-local function Tween(InstanceObj, Time, Goals, Style, Direction)
+local function Tween(InstanceObj, Time, Goals, Style, Direction, InstantDuringLoad)
 	if not InstanceObj or not InstanceObj.Parent then return nil; end;
-	if Library.IsLoading and (Time or 0) <= 0.18 then
+	if (InstantDuringLoad ~= false) and (Library.IsLoading or Library.BatchDepth > 0) and (tonumber(Time) or 0) <= 0.25 then
 		for prop, val in next, Goals do
 			pcall(function() InstanceObj[prop] = val; end);
 		end;
 		return nil;
 	end;
+
 	local prev = ActiveTweens[InstanceObj];
 	if prev then
-		prev:Cancel();
+		pcall(function() prev:Cancel(); end);
 	end;
+
+	local token = (TweenTokens[InstanceObj] or 0) + 1;
+	TweenTokens[InstanceObj] = token;
+
 	local T = TweenService:Create(InstanceObj, GetTweenInfo(Time, Style, Direction), Goals);
 	ActiveTweens[InstanceObj] = T;
 	T.Completed:Connect(function()
-		if ActiveTweens[InstanceObj] == T then
+		if TweenTokens[InstanceObj] == token and ActiveTweens[InstanceObj] == T then
 			ActiveTweens[InstanceObj] = nil;
 		end;
 	end);
@@ -917,7 +923,7 @@ function Library:OnHighlight(HighlightInstance, Target, Properties, PropertiesDe
 		for Property, ColorIdx in next, Properties do
 			local TargetColor = Library[ColorIdx] or ColorIdx;
 			if typeof(TargetColor) == 'Color3' and Target:IsA('GuiObject') then
-				Tween(Target, 0.12, { [Property] = TargetColor });
+				Tween(Target, 0.14, { [Property] = TargetColor });
 			else
 				Target[Property] = TargetColor;
 			end;
@@ -929,7 +935,7 @@ function Library:OnHighlight(HighlightInstance, Target, Properties, PropertiesDe
 		for Property, ColorIdx in next, PropertiesDefault do
 			local TargetColor = Library[ColorIdx] or ColorIdx;
 			if typeof(TargetColor) == 'Color3' and Target:IsA('GuiObject') then
-				Tween(Target, 0.14, { [Property] = TargetColor });
+				Tween(Target, 0.16, { [Property] = TargetColor });
 			else
 				Target[Property] = TargetColor;
 			end;
@@ -1003,12 +1009,12 @@ end;
 
 function Library:SetBackdropEnabled(Enabled)
 	Library.BackdropEnabled = not not Enabled;
-	RefreshBackdropVisibility(0.12);
+	RefreshBackdropVisibility(0.14);
 end;
 
 function Library:SetBackdropTransparency(Value)
 	Library.BackdropTransparency = math.clamp(tonumber(Value) or 0.40, 0, 0.95);
-	RefreshBackdropVisibility(0.12);
+	RefreshBackdropVisibility(0.14);
 end;
 
 local function CreateSnowflake(RandomY)
@@ -2108,8 +2114,8 @@ do
 			local State = KeyPicker:GetState();
 			ContainerLabel.Text = string.format('[%s] %s (%s)', KeyPicker.Value, Info.Text, KeyPicker.Mode or 'None');
 			EntryRow.Visible = true;
-			RowRail.BackgroundTransparency = State and 0 or 0.72;
-			RowStroke.Transparency = State and 0.15 or 0.55;
+			Tween(RowRail, 0.14, { BackgroundTransparency = State and 0 or 0.72 });
+			Tween(RowStroke, 0.14, { Transparency = State and 0.15 or 0.55 });
 			ContainerLabel.TextColor3 = State and Library.AccentColor or Library.FontColor;
 			if Library.RegistryMap[ContainerLabel] then
 				Library.RegistryMap[ContainerLabel].Properties.TextColor3 = State and 'AccentColor' or 'FontColor';
@@ -2407,10 +2413,10 @@ do
 			Btn.Outer.InputBegan:Connect(function(Input)
 				if not ValidateClick(Input) or Btn.Locked then return; end;
 
-				Tween(Btn.Inner, 0.08, { BackgroundColor3 = Library:GetLighterColor(Library.ElevatedColor, 1.32) });
-				task.delay(0.1, function()
+				Tween(Btn.Inner, 0.09, { BackgroundColor3 = Library:GetLighterColor(Library.ElevatedColor, 1.32) });
+				task.delay(0.11, function()
 					if Btn.Inner and Btn.Inner.Parent then
-						Tween(Btn.Inner, 0.14, { BackgroundColor3 = Library.ElevatedColor });
+						Tween(Btn.Inner, 0.16, { BackgroundColor3 = Library.ElevatedColor });
 					end;
 				end);
 
@@ -2577,17 +2583,17 @@ do
 
 		local function AnimateInputState()
 			if IsFocused then
-				Tween(TextBoxInner, 0.14, { BackgroundColor3 = Library:GetLighterColor(Library.ElevatedColor, 1.08) });
-				Tween(InputStroke, 0.14, { Color = Library.AccentColor, Transparency = 0.05 });
-				Tween(FocusUnderline, 0.18, { Size = UDim2.new(1, 0, 0, 2) }, Enum.EasingStyle.Quint);
+				Tween(TextBoxInner, 0.16, { BackgroundColor3 = Library:GetLighterColor(Library.ElevatedColor, 1.08) });
+				Tween(InputStroke, 0.16, { Color = Library.AccentColor, Transparency = 0.05 });
+				Tween(FocusUnderline, 0.20, { Size = UDim2.new(1, 0, 0, 2) }, Enum.EasingStyle.Quint);
 			elseif IsHovered then
-				Tween(TextBoxInner, 0.12, { BackgroundColor3 = Library.ElevatedColor });
-				Tween(InputStroke, 0.12, { Color = Library.AccentColor, Transparency = 0.25 });
-				Tween(FocusUnderline, 0.14, { Size = UDim2.new(0.35, 0, 0, 2) });
+				Tween(TextBoxInner, 0.14, { BackgroundColor3 = Library.ElevatedColor });
+				Tween(InputStroke, 0.14, { Color = Library.AccentColor, Transparency = 0.25 });
+				Tween(FocusUnderline, 0.16, { Size = UDim2.new(0.35, 0, 0, 2) });
 			else
-				Tween(TextBoxInner, 0.16, { BackgroundColor3 = Library.MainColor });
-				Tween(InputStroke, 0.16, { Color = Library.OutlineColor, Transparency = 0.35 });
-				Tween(FocusUnderline, 0.16, { Size = UDim2.new(0, 0, 0, 2) });
+				Tween(TextBoxInner, 0.18, { BackgroundColor3 = Library.MainColor });
+				Tween(InputStroke, 0.18, { Color = Library.OutlineColor, Transparency = 0.35 });
+				Tween(FocusUnderline, 0.18, { Size = UDim2.new(0, 0, 0, 2) });
 			end;
 		end;
 
@@ -2740,9 +2746,9 @@ do
 			local TargetColor = HoveringToggle and Library:GetLighterColor(BaseFill, Toggle.Value and 1.12 or 1.35) or BaseFill;
 			local TargetBorder = (Toggle.Value or HoveringToggle) and Library.AccentColor or Library.OutlineColor;
 
-			Tween(ToggleInner, 0.12, { BackgroundColor3 = TargetColor; BorderColor3 = TargetBorder; });
-			Tween(ToggleStroke, 0.12, { Color = TargetBorder; Transparency = HoveringToggle and 0.05 or 0.35; });
-			Tween(ToggleLabel, 0.12, { Position = UDim2.new(1, HoveringToggle and 10 or 8, 0, 0); });
+			Tween(ToggleInner, 0.14, { BackgroundColor3 = TargetColor; BorderColor3 = TargetBorder; });
+			Tween(ToggleStroke, 0.14, { Color = TargetBorder; Transparency = HoveringToggle and 0.05 or 0.35; });
+			Tween(ToggleLabel, 0.14, { Position = UDim2.new(1, HoveringToggle and 10 or 8, 0, 0); });
 
 			if Toggle.Risky then
 				ToggleLabel.TextColor3 = HoveringToggle and Library:GetLighterColor(Library.RiskColor, 1.15) or Library.RiskColor;
@@ -2905,17 +2911,17 @@ do
 
 		local function AnimateSliderState()
 			if Dragging then
-				Tween(SliderStroke, 0.1, { Color = Library.AccentColor, Transparency = 0.05 });
-				Tween(Fill, 0.1, { BackgroundColor3 = Library:GetLighterColor(Library.AccentColor, 1.12) });
-				Tween(DisplayLabel, 0.1, { TextColor3 = Color3.new(1, 1, 1) });
+				Tween(SliderStroke, 0.10, { Color = Library.AccentColor, Transparency = 0.05 });
+				Tween(Fill, 0.10, { BackgroundColor3 = Library:GetLighterColor(Library.AccentColor, 1.12) });
+				Tween(DisplayLabel, 0.10, { TextColor3 = Color3.new(1, 1, 1) });
 			elseif Hovering then
 				Tween(SliderStroke, 0.12, { Color = Library.AccentColor, Transparency = 0.2 });
 				Tween(Fill, 0.12, { BackgroundColor3 = Library:GetLighterColor(Library.AccentColor, 1.06) });
 				Tween(DisplayLabel, 0.12, { TextColor3 = Library.FontColor });
 			else
-				Tween(SliderStroke, 0.15, { Color = Library.OutlineColor, Transparency = 0.35 });
-				Tween(Fill, 0.15, { BackgroundColor3 = Library.AccentColor });
-				Tween(DisplayLabel, 0.15, { TextColor3 = Library.FontColor });
+				Tween(SliderStroke, 0.16, { Color = Library.OutlineColor, Transparency = 0.35 });
+				Tween(Fill, 0.16, { BackgroundColor3 = Library.AccentColor });
+				Tween(DisplayLabel, 0.16, { TextColor3 = Library.FontColor });
 			end;
 		end;
 
@@ -2937,8 +2943,11 @@ do
 			local X = math.ceil(Library:MapValue(Slider.Value, Slider.Min, Slider.Max, 0, Width));
 			local TargetSize = UDim2.new(0, X, 1, 0);
 
-			if Instant or Library.IsLoading then Fill.Size = TargetSize;
-			else Tween(Fill, Dragging and 0.045 or 0.14, { Size = TargetSize }, Enum.EasingStyle.Quint); end;
+			if Instant or Library.IsLoading or Library.BatchDepth > 0 then
+				Fill.Size = TargetSize;
+			else
+				Tween(Fill, Dragging and 0.03 or 0.16, { Size = TargetSize }, Dragging and Enum.EasingStyle.Sine or Enum.EasingStyle.Quint);
+			end;
 			HideBorderRight.Visible = not (X == Width or X == 0);
 		end;
 
@@ -3105,14 +3114,14 @@ do
 
 		local function AnimateDualState()
 			if ActiveThumb then
-				Tween(SliderStroke, 0.1, { Color = Library.AccentColor, Transparency = 0.05 });
-				Tween(RangeFill, 0.1, { BackgroundColor3 = Library:GetLighterColor(Library.AccentColor, 1.12) });
+				Tween(SliderStroke, 0.10, { Color = Library.AccentColor, Transparency = 0.05 });
+				Tween(RangeFill, 0.10, { BackgroundColor3 = Library:GetLighterColor(Library.AccentColor, 1.12) });
 			elseif Hovering then
 				Tween(SliderStroke, 0.12, { Color = Library.AccentColor, Transparency = 0.2 });
 				Tween(RangeFill, 0.12, { BackgroundColor3 = Library:GetLighterColor(Library.AccentColor, 1.06) });
 			else
-				Tween(SliderStroke, 0.15, { Color = Library.OutlineColor, Transparency = 0.35 });
-				Tween(RangeFill, 0.15, { BackgroundColor3 = Library.AccentColor });
+				Tween(SliderStroke, 0.16, { Color = Library.OutlineColor, Transparency = 0.35 });
+				Tween(RangeFill, 0.16, { BackgroundColor3 = Library.AccentColor });
 			end;
 		end;
 
@@ -3133,16 +3142,17 @@ do
 			local MaxX = math.clamp(math.ceil(Library:MapValue(DualSlider.MaxValue, DualSlider.Min, DualSlider.Max, 0, Width)), 0, Width);
 			local Span = math.max(0, MaxX - MinX);
 
-			if Instant or Library.IsLoading then
+			if Instant or Library.IsLoading or Library.BatchDepth > 0 then
 				RangeFill.Position = UDim2.fromOffset(MinX, 0);
 				RangeFill.Size = UDim2.new(0, Span, 1, 0);
 				MinGrip.Position = UDim2.fromOffset(MinX, 0);
 				MaxGrip.Position = UDim2.fromOffset(math.max(0, MaxX - 4), 0);
 			else
-				local Speed = ActiveThumb and 0.045 or 0.14;
-				Tween(RangeFill, Speed, { Position = UDim2.fromOffset(MinX, 0), Size = UDim2.new(0, Span, 1, 0) }, Enum.EasingStyle.Quint);
-				Tween(MinGrip, Speed, { Position = UDim2.fromOffset(MinX, 0) }, Enum.EasingStyle.Quint);
-				Tween(MaxGrip, Speed, { Position = UDim2.fromOffset(math.max(0, MaxX - 4), 0) }, Enum.EasingStyle.Quint);
+				local Speed = ActiveThumb and 0.03 or 0.16;
+				local Style = ActiveThumb and Enum.EasingStyle.Sine or Enum.EasingStyle.Quint;
+				Tween(RangeFill, Speed, { Position = UDim2.fromOffset(MinX, 0), Size = UDim2.new(0, Span, 1, 0) }, Style);
+				Tween(MinGrip, Speed, { Position = UDim2.fromOffset(MinX, 0) }, Style);
+				Tween(MaxGrip, Speed, { Position = UDim2.fromOffset(math.max(0, MaxX - 4), 0) }, Style);
 			end;
 		end;
 
@@ -3372,17 +3382,17 @@ do
 
 		local function AnimateDropdownButtonState()
 			if IsOpen then
-				Tween(DropdownInner, 0.12, { BackgroundColor3 = Library:GetLighterColor(Library.ElevatedColor, 1.12) });
-				Tween(DropdownStroke, 0.12, { Color = Library.AccentColor, Transparency = 0.1 });
+				Tween(DropdownInner, 0.14, { BackgroundColor3 = Library:GetLighterColor(Library.ElevatedColor, 1.12) });
+				Tween(DropdownStroke, 0.14, { Color = Library.AccentColor, Transparency = 0.1 });
 			else
-				Tween(DropdownInner, 0.14, { BackgroundColor3 = Library.ElevatedColor });
-				Tween(DropdownStroke, 0.14, { Color = Library.OutlineColor, Transparency = 0.35 });
+				Tween(DropdownInner, 0.16, { BackgroundColor3 = Library.ElevatedColor });
+				Tween(DropdownStroke, 0.16, { Color = Library.OutlineColor, Transparency = 0.35 });
 			end;
 		end;
 
 		DropdownTrigger.MouseEnter:Connect(function() Tween(DropdownStroke, 0.12, { Color = Library.AccentColor, Transparency = 0.15 }); end);
 		DropdownTrigger.MouseLeave:Connect(function()
-			if not IsOpen then Tween(DropdownStroke, 0.14, { Color = Library.OutlineColor, Transparency = 0.35 }); end;
+			if not IsOpen then Tween(DropdownStroke, 0.16, { Color = Library.OutlineColor, Transparency = 0.35 }); end;
 		end);
 
 		function Dropdown:Display()
@@ -3459,15 +3469,15 @@ do
 
 					Button.MouseEnter:Connect(function()
 						local sel = Info.Multi and (Dropdown.Value and Dropdown.Value[entry.Value]) or (Dropdown.Value == entry.Value);
-						Tween(Button, 0.1, { BackgroundColor3 = Library:GetLighterColor(Library.ElevatedColor, 1.15) });
-						Tween(ButtonLabel, 0.1, { Position = UDim2.new(0, 11, 0, 0) });
+						Tween(Button, 0.12, { BackgroundColor3 = Library:GetLighterColor(Library.ElevatedColor, 1.15) });
+						Tween(ButtonLabel, 0.12, { Position = UDim2.new(0, 11, 0, 0) });
 						ButtonLabel.TextColor3 = sel and Library.AccentColor or Library.FontColor;
 					end);
 
 					Button.MouseLeave:Connect(function()
 						local sel = Info.Multi and (Dropdown.Value and Dropdown.Value[entry.Value]) or (Dropdown.Value == entry.Value);
-						Tween(Button, 0.12, { BackgroundColor3 = sel and Library.ElevatedColor or Library.MainColor });
-						Tween(ButtonLabel, 0.12, { Position = UDim2.new(0, 8, 0, 0) });
+						Tween(Button, 0.14, { BackgroundColor3 = sel and Library.ElevatedColor or Library.MainColor });
+						Tween(ButtonLabel, 0.14, { Position = UDim2.new(0, 8, 0, 0) });
 					end);
 
 					Button.MouseButton1Click:Connect(function()
@@ -3514,7 +3524,7 @@ do
 			ListOuter.Visible = true;
 			Library.OpenedFrames[ListOuter] = true;
 			AnimateDropdownButtonState();
-			Tween(DropdownArrow, 0.16, { Rotation = 180 }, Enum.EasingStyle.Quint);
+			Tween(DropdownArrow, 0.18, { Rotation = 180 }, Enum.EasingStyle.Quint);
 		end;
 
 		function Dropdown:CloseDropdown()
@@ -3523,7 +3533,7 @@ do
 			ListOuter.Visible = false;
 			Library.OpenedFrames[ListOuter] = nil;
 			AnimateDropdownButtonState();
-			Tween(DropdownArrow, 0.14, { Rotation = 0 }, Enum.EasingStyle.Quint);
+			Tween(DropdownArrow, 0.14, { Rotation = 0 }, Enum.EasingStyle.Quad);
 		end;
 
 		function Dropdown:OnChanged(Func) Dropdown.Changed = Func; Func(Dropdown.Value); end;
@@ -3933,13 +3943,14 @@ function Library:Notify(Text, Time)
 	});
 	Library:AddToRegistry(LeftColor, { BackgroundColor3 = 'AccentColor'; }, true);
 
-	local tweenInfo = GetTweenInfo(0.32, Enum.EasingStyle.Quint, Enum.EasingDirection.Out);
-	ResizeSuite.tweenNotificationSize(TweenService, NotifyOuter, Vector2.new(XSize, YSize), YSize, true, tweenInfo);
+	local openInfo = GetTweenInfo(0.28, Enum.EasingStyle.Quint, Enum.EasingDirection.Out);
+	local closeInfo = GetTweenInfo(0.22, Enum.EasingStyle.Quart, Enum.EasingDirection.In);
+	ResizeSuite.tweenNotificationSize(TweenService, NotifyOuter, Vector2.new(XSize, YSize), YSize, true, openInfo);
 
 	task.delay(Time or 5, function()
 		if not NotifyOuter or not NotifyOuter.Parent then return; end;
-		ResizeSuite.tweenNotificationSize(TweenService, NotifyOuter, Vector2.new(XSize, YSize), YSize, false, tweenInfo);
-		task.wait(0.32);
+		ResizeSuite.tweenNotificationSize(TweenService, NotifyOuter, Vector2.new(XSize, YSize), YSize, false, closeInfo);
+		task.wait(0.24);
 		if NotifyOuter and NotifyOuter.Parent then NotifyOuter:Destroy(); end;
 	end);
 end;
@@ -3953,7 +3964,7 @@ function Library:CreateWindow(...)
 
 	if type(Config.Title) ~= 'string' then Config.Title = 'No title'; end;
 	if type(Config.TabPadding) ~= 'number' then Config.TabPadding = 4; end;
-	if type(Config.MenuFadeTime) ~= 'number' then Config.MenuFadeTime = 0.14; end;
+	if type(Config.MenuFadeTime) ~= 'number' then Config.MenuFadeTime = 0.16; end;
 	if typeof(Config.Position) ~= 'UDim2' then Config.Position = UDim2.fromOffset(175, 50); end;
 	if typeof(Config.Size) ~= 'UDim2' then Config.Size = UDim2.fromOffset(560, 610); end;
 	if Config.WireframeDrag ~= nil then Library.WireframeDrag = Config.WireframeDrag; end;
@@ -4069,13 +4080,13 @@ function Library:CreateWindow(...)
 		Library:ApplyBorder(TabButton, 'OutlineColor', 1, 0.35);
 		Library:AddToRegistry(TabButton, { BackgroundColor3 = 'BackgroundColor'; BorderColor3 = 'OutlineColor'; });
 
-		-- Little accent bar at the top of the active tab only
 		local TabAccentBar = Library:Create('Frame', {
 			Name = 'TabAccentBar';
 			BackgroundColor3 = Library.AccentColor;
 			BorderSizePixel = 0;
-			Position = UDim2.new(0, 3, 0, 0);
-			Size = UDim2.new(1, -6, 0, 2);
+			AnchorPoint = Vector2.new(0.5, 0);
+			Position = UDim2.new(0.5, 0, 0, 0);
+			Size = UDim2.new(0, 0, 0, 2);
 			Visible = false;
 			ZIndex = 5;
 			Parent = TabButton;
@@ -4109,16 +4120,19 @@ function Library:CreateWindow(...)
 		function Tab:ShowTab()
 			for _, OtherTab in next, Window.Tabs do OtherTab:HideTab(); end;
 			TabAccentBar.Visible = true;
-			Blocker.BackgroundTransparency = 0;
-			TabButton.BackgroundColor3 = Library.MainColor;
+			TabAccentBar.Size = UDim2.new(0, 0, 0, 2);
+			Tween(TabAccentBar, 0.20, { Size = UDim2.new(1, -6, 0, 2) }, Enum.EasingStyle.Quint);
+			Tween(Blocker, 0.14, { BackgroundTransparency = 0 });
+			Tween(TabButton, 0.16, { BackgroundColor3 = Library.MainColor });
 			if Library.RegistryMap[TabButton] then Library.RegistryMap[TabButton].Properties.BackgroundColor3 = 'MainColor'; end;
-			TabLabel.TextColor3 = Library.FontColor;
+			Tween(TabLabel, 0.14, { TextColor3 = Library.FontColor });
 			TabFrame.Visible = true;
 			Library:NotifyResize();
 		end;
 
 		function Tab:HideTab()
 			TabAccentBar.Visible = false;
+			TabAccentBar.Size = UDim2.new(0, 0, 0, 2);
 			Blocker.BackgroundTransparency = 1;
 			TabButton.BackgroundColor3 = Library.BackgroundColor;
 			if Library.RegistryMap[TabButton] then Library.RegistryMap[TabButton].Properties.BackgroundColor3 = 'BackgroundColor'; end;
@@ -4201,7 +4215,7 @@ function Library:CreateWindow(...)
 					for _, Other in next, Tabbox.Tabs do Other:Hide(); end;
 					Container.Visible = true;
 					Block.Visible = true;
-					Button.BackgroundColor3 = Library.BackgroundColor;
+					Tween(Button, 0.14, { BackgroundColor3 = Library.BackgroundColor });
 					if Library.RegistryMap[Button] then Library.RegistryMap[Button].Properties.BackgroundColor3 = 'BackgroundColor'; end;
 					SubTab:Resize();
 				end;
@@ -4267,8 +4281,8 @@ function Library:CreateWindow(...)
 	local ToggleToken = 0;
 	local ActiveCloseConn = nil;
 
-	local OpenScaleInfo = TweenInfo.new(0.15, Enum.EasingStyle.Quint, Enum.EasingDirection.Out);
-	local CloseScaleInfo = TweenInfo.new(0.10, Enum.EasingStyle.Quad, Enum.EasingDirection.In);
+	local OpenScaleInfo = TweenInfo.new(0.18, Enum.EasingStyle.Quint, Enum.EasingDirection.Out);
+	local CloseScaleInfo = TweenInfo.new(0.12, Enum.EasingStyle.Quad, Enum.EasingDirection.In);
 
 	function Library:Toggle()
 		ToggleToken += 1;
@@ -4283,17 +4297,17 @@ function Library:CreateWindow(...)
 			Library.OpenedFrames[Frame] = nil;
 		end;
 
-		local FadeTime = math.clamp(tonumber(Config.MenuFadeTime) or 0.14, 0.08, 0.22);
+		local FadeTime = math.clamp(tonumber(Config.MenuFadeTime) or 0.16, 0.08, 0.24);
 		Library:SetMenuOpenState(Toggled, FadeTime);
 
 		if Toggled then
-			WindowScale.Scale = 0.96;
+			WindowScale.Scale = 0.94;
 			Outer.Visible = true;
 			showCustomCursor();
-			Tween(WindowScale, OpenScaleInfo.Time, { Scale = 1; }, OpenScaleInfo.EasingStyle, OpenScaleInfo.EasingDirection);
+			Tween(WindowScale, OpenScaleInfo.Time, { Scale = 1; }, OpenScaleInfo.EasingStyle, OpenScaleInfo.EasingDirection, false);
 		else
 			hideCustomCursor();
-			local t = Tween(WindowScale, CloseScaleInfo.Time, { Scale = 0.96; }, CloseScaleInfo.EasingStyle, CloseScaleInfo.EasingDirection);
+			local t = Tween(WindowScale, CloseScaleInfo.Time, { Scale = 0.95; }, CloseScaleInfo.EasingStyle, CloseScaleInfo.EasingDirection, false);
 			if t then
 				ActiveCloseConn = t.Completed:Connect(function(state)
 					ActiveCloseConn = nil;
