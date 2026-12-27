@@ -1,4 +1,3 @@
---!nolint
 local HttpService = game:GetService('HttpService');
 local InputService = game:GetService('UserInputService');
 local TextService = game:GetService('TextService');
@@ -10,7 +9,7 @@ local RunService = game:GetService('RunService');
 local TweenService = game:GetService('TweenService');
 local RenderStepped = RunService.RenderStepped;
 local LocalPlayer = Players.LocalPlayer;
-local Mouse = LocalPlayer and LocalPlayer:GetMouse() or nil;
+local Mouse = LocalPlayer:GetMouse();
 
 local ProtectGui = protectgui or (syn and syn.protect_gui) or (function() end);
 
@@ -27,9 +26,8 @@ ScreenGui.Parent = CoreGui;
 local Toggles = {};
 local Options = {};
 
-local env = (type(getgenv) == 'function' and getgenv()) or _G;
-env.Toggles = Toggles;
-env.Options = Options;
+getgenv().Toggles = Toggles;
+getgenv().Options = Options;
 
 local function IsTouchDevice()
 	return InputService.TouchEnabled and not InputService.KeyboardEnabled;
@@ -84,7 +82,6 @@ local Library = {
 	Signals = {};
 	KeybindEntries = {};
 	ScreenGui = ScreenGui;
-	_Unloaded = false;
 };
 
 local function SetResamplerMode(inst, mode)
@@ -114,25 +111,23 @@ local BackdropOpenInfo = TweenInfo.new(0.20, Enum.EasingStyle.Quint, Enum.Easing
 local BackdropCloseInfo = TweenInfo.new(0.14, Enum.EasingStyle.Quad, Enum.EasingDirection.In);
 
 local function Tween(InstanceObj, Time, Goals, Style, Direction, InstantDuringLoad)
-	if Library._Unloaded or not InstanceObj or not InstanceObj.Parent or type(Goals) ~= 'table' then return nil; end;
+	if not InstanceObj or not InstanceObj.Parent then return nil; end;
 	if (InstantDuringLoad ~= false) and (Library.IsLoading or Library.BatchDepth > 0) and (tonumber(Time) or 0) <= 0.25 then
 		for prop, val in next, Goals do
-			pcall(function() InstanceObj[prop] = val; end);
+			InstanceObj[prop] = val;
 		end;
 		return nil;
 	end;
 
 	local prev = ActiveTweens[InstanceObj];
 	if prev then
-		pcall(function() prev:Cancel(); end);
-		ActiveTweens[InstanceObj] = nil;
+		prev:Cancel();
 	end;
 
 	local token = (TweenTokens[InstanceObj] or 0) + 1;
 	TweenTokens[InstanceObj] = token;
 
-	local ok, T = pcall(TweenService.Create, TweenService, InstanceObj, GetTweenInfo(Time, Style, Direction), Goals);
-	if not ok or not T then return nil; end;
+	local T = TweenService:Create(InstanceObj, GetTweenInfo(Time, Style, Direction), Goals);
 	ActiveTweens[InstanceObj] = T;
 	T.Completed:Once(function()
 		if TweenTokens[InstanceObj] == token and ActiveTweens[InstanceObj] == T then
@@ -144,21 +139,14 @@ local function Tween(InstanceObj, Time, Goals, Style, Direction, InstantDuringLo
 end;
 
 local ViewportSize = workspace.CurrentCamera and workspace.CurrentCamera.ViewportSize or Vector2.new(1920, 1080);
-local CameraConn = nil;
 local function BindCameraViewport()
-	if CameraConn then
-		CameraConn:Disconnect();
-		CameraConn = nil;
-	end;
 	local cam = workspace.CurrentCamera;
 	if not cam then return; end;
 	ViewportSize = cam.ViewportSize;
-	CameraConn = cam:GetPropertyChangedSignal('ViewportSize'):Connect(function()
-		if Library._Unloaded then return; end;
+	Library:GiveSignal(cam:GetPropertyChangedSignal('ViewportSize'):Connect(function()
 		ViewportSize = cam.ViewportSize;
 		Library:NotifyResize();
-	end);
-	Library:GiveSignal(CameraConn);
+	end));
 end;
 
 local RainbowStep = 0;
@@ -166,7 +154,6 @@ local Hue = 0;
 local RAINBOW_INTERVAL = 1 / 30;
 
 table.insert(Library.Signals, RenderStepped:Connect(function(Delta)
-	if Library._Unloaded then return; end;
 	RainbowStep += Delta;
 	if RainbowStep >= RAINBOW_INTERVAL then
 		RainbowStep = 0;
@@ -176,19 +163,12 @@ table.insert(Library.Signals, RenderStepped:Connect(function(Delta)
 	end;
 end));
 
-local CachedInset = Vector2.zero;
-local InsetDirty = true;
-
 local function GetGuiInsetOffset()
 	if ScreenGui.IgnoreGuiInset then
 		return Vector2.zero;
 	end;
-	if InsetDirty then
-		local topLeftInset = GuiService:GetGuiInset();
-		CachedInset = Vector2.new(topLeftInset.X, topLeftInset.Y);
-		InsetDirty = false;
-	end;
-	return CachedInset;
+	local topLeftInset = GuiService:GetGuiInset();
+	return Vector2.new(topLeftInset.X, topLeftInset.Y);
 end;
 
 local function ClampScreenPosition(pos, size, margin)
@@ -242,15 +222,6 @@ local function SwapRemove(list, entry)
 end;
 
 function Library:AddToRegistry(InstanceObj, Properties, IsHud)
-	if not InstanceObj then return; end;
-	local existing = Library.RegistryMap[InstanceObj];
-	if existing then
-		existing.Properties = Properties;
-		if IsHud and not table.find(Library.HudRegistry, existing) then
-			table.insert(Library.HudRegistry, existing);
-		end;
-		return;
-	end;
 	local Data = { Instance = InstanceObj; Properties = Properties; };
 	table.insert(Library.Registry, Data);
 	Library.RegistryMap[InstanceObj] = Data;
@@ -267,21 +238,9 @@ function Library:RemoveFromRegistry(InstanceObj)
 end;
 
 function Library:GiveSignal(Signal)
-	if Signal then
-		table.insert(Library.Signals, Signal);
-	end;
+	table.insert(Library.Signals, Signal);
 	return Signal;
 end;
-
-Library:GiveSignal(workspace:GetPropertyChangedSignal('CurrentCamera'):Connect(function()
-	if not Library._Unloaded then
-		BindCameraViewport();
-	end;
-end));
-
-Library:GiveSignal(GuiService:GetPropertyChangedSignal('TopLeftInset'):Connect(function()
-	InsetDirty = true;
-end));
 
 function Library:SafeCallback(f, ...)
 	if not f then return; end;
@@ -289,11 +248,9 @@ function Library:SafeCallback(f, ...)
 
 	local success, event = pcall(f, ...);
 	if not success then
-		local errStr = tostring(event);
-		local _, i = errStr:find(":%d+: ");
-		if Library._Unloaded then return; end;
-		if not i then return Library:Notify(errStr); end;
-		return Library:Notify(errStr:sub(i + 1), 3);
+		local _, i = event:find(":%d+: ");
+		if not i then return Library:Notify(event); end;
+		return Library:Notify(event:sub(i + 1), 3);
 	end;
 end;
 
@@ -318,13 +275,13 @@ function Library:EndBatch()
 end;
 
 function Library:AttemptSave()
-	if Library._Unloaded or Library.IsLoading or Library.BatchDepth > 0 then return; end;
+	if Library.IsLoading or Library.BatchDepth > 0 then return; end;
 	if not Library.SaveManager or not Library.SaveManager.AutoSave then return; end;
 	if Library.PendingSave then return; end;
 	Library.PendingSave = true;
 	task.delay(Library.SaveDebounceSeconds, function()
 		Library.PendingSave = false;
-		if Library._Unloaded or Library.IsLoading or Library.BatchDepth > 0 then return; end;
+		if Library.IsLoading or Library.BatchDepth > 0 then return; end;
 		if Library.SaveManager and Library.SaveManager.AutoSave then
 			pcall(function() Library.SaveManager:Save(Library.SaveManager.CurrentConfig or 'default'); end);
 		end;
@@ -333,14 +290,8 @@ end;
 
 function Library:Create(Class, Properties)
 	local _Instance = type(Class) == 'string' and Instance.new(Class) or Class;
-	local parent = Properties.Parent;
 	for Property, Value in next, Properties do
-		if Property ~= 'Parent' then
-			_Instance[Property] = Value;
-		end;
-	end;
-	if parent ~= nil then
-		_Instance.Parent = parent;
+		_Instance[Property] = Value;
 	end;
 	return _Instance;
 end;
@@ -388,18 +339,8 @@ function Library:CreateLabel(Properties, IsHud)
 	return Library:Create(_Instance, Properties);
 end;
 
-local function getPointerLocation()
-	local loc = InputService:GetMouseLocation();
-	if loc == Vector2.zero and Mouse then
-		local inset = GetGuiInsetOffset();
-		return Vector2.new(Mouse.X + inset.X, Mouse.Y + inset.Y);
-	end;
-	return loc;
-end;
-
 function Library:MouseIsOverOpenedFrame()
-	local loc = getPointerLocation();
-	local mx, my = loc.X, loc.Y;
+	local mx, my = Mouse.X, Mouse.Y;
 	for Frame, _ in next, Library.OpenedFrames do
 		if Frame and Frame.Parent and Frame.Visible then
 			local AbsPos, AbsSize = Frame.AbsolutePosition, Frame.AbsoluteSize;
@@ -415,8 +356,7 @@ end;
 function Library:IsMouseOverFrame(Frame)
 	if not Frame or not Frame.Visible then return false; end;
 	local AbsPos, AbsSize = Frame.AbsolutePosition, Frame.AbsoluteSize;
-	local loc = getPointerLocation();
-	local mx, my = loc.X, loc.Y;
+	local mx, my = Mouse.X, Mouse.Y;
 	return mx >= AbsPos.X and mx <= AbsPos.X + AbsSize.X
 		and my >= AbsPos.Y and my <= AbsPos.Y + AbsSize.Y;
 end;
@@ -440,15 +380,12 @@ function Library:UpdateDependencyBoxes()
 		return;
 	end;
 	for _, Depbox in next, Library.DependencyBoxes do
-		if Depbox and Depbox.Update then
-			Depbox:Update();
-		end;
+		Depbox:Update();
 	end;
 end;
 
 local ResizeFlushScheduled = false;
 function Library:NotifyResize()
-	if Library._Unloaded then return; end;
 	if Library.BatchDepth > 0 then
 		Library.PendingResizeNotify = true;
 		return;
@@ -457,10 +394,9 @@ function Library:NotifyResize()
 	ResizeFlushScheduled = true;
 	task.defer(function()
 		ResizeFlushScheduled = false;
-		if Library._Unloaded then return; end;
 		for i = 1, #Library.ResizeCallbacks do
 			local Cb = Library.ResizeCallbacks[i];
-			if Cb then pcall(Cb); end;
+			if Cb then Cb(); end;
 		end;
 	end);
 end;
@@ -472,7 +408,6 @@ function Library:MapValue(Value, MinA, MaxA, MinB, MaxB)
 end;
 
 local TextBoundsCache = setmetatable({}, { __mode = 'k' });
-local TextBoundsCount = 0;
 function Library:GetTextBounds(Text, Font, Size, Resolution)
 	local resX = Resolution and Resolution.X or 1920;
 	local resY = Resolution and Resolution.Y or 1080;
@@ -484,13 +419,8 @@ function Library:GetTextBounds(Text, Font, Size, Resolution)
 	local key = tostring(Size) .. '|' .. tostring(resX) .. '|' .. tostring(resY) .. '|' .. tostring(Text);
 	local cached = resBucket[key];
 	if cached then return cached[1], cached[2]; end;
-	if TextBoundsCount > 4096 then
-		table.clear(resBucket);
-		TextBoundsCount = 0;
-	end;
 	local Bounds = TextService:GetTextSize(Text, Size, Font, Vector2.new(resX, resY));
 	resBucket[key] = { Bounds.X, Bounds.Y };
-	TextBoundsCount += 1;
 	return Bounds.X, Bounds.Y;
 end;
 
@@ -714,16 +644,11 @@ function Library:UpdateColorsUsingRegistry()
 	Library.AccentColorDark = Library:GetDarkerColor(Library.AccentColor);
 	Kit.theme.colors.accent = Library.AccentColor;
 	local batch = 0;
-	local writeIndex = 1;
-	local reg = Library.Registry;
-	local total = #reg;
-	for i = 1, total do
-		local Object = reg[i];
-		local keep = false;
+	for i = 1, #Library.Registry do
+		local Object = Library.Registry[i];
 		if Object then
 			local inst = Object.Instance;
 			if inst and inst.Parent then
-				keep = true;
 				for Property, ColorIdx in next, Object.Properties do
 					if type(ColorIdx) == 'string' then
 						local val = Library[ColorIdx];
@@ -732,22 +657,13 @@ function Library:UpdateColorsUsingRegistry()
 						inst[Property] = ColorIdx();
 					end;
 				end;
-			elseif inst then
-				Library.RegistryMap[inst] = nil;
 			end;
 		end;
-		if keep then
-			reg[writeIndex] = Object;
-			writeIndex += 1;
-		end;
 		batch += 1;
-		if batch >= 160 and not Library.IsLoading and Library.BatchDepth == 0 and not Library._Unloaded then
+		if batch >= 160 then
 			batch = 0;
 			RunService.Heartbeat:Wait();
 		end;
-	end;
-	for i = writeIndex, total do
-		reg[i] = nil;
 	end;
 end;
 
@@ -769,6 +685,15 @@ CursorGui.Parent = CoreGui;
 local CursorScale = Instance.new('UIScale');
 CursorScale.Scale = 1;
 CursorScale.Parent = CursorGui;
+
+local function getPointerLocation()
+	local loc = InputService:GetMouseLocation();
+	if loc == Vector2.zero and Mouse then
+		local inset = GuiService:GetGuiInset();
+		return Vector2.new(Mouse.X + inset.X, Mouse.Y + inset.Y);
+	end;
+	return loc;
+end;
 
 local function applySmoothTextureProps(label)
 	SetResamplerMode(label, Enum.ResamplerMode.Default);
@@ -815,13 +740,13 @@ local function applyCursorPositions(x, y)
 end;
 
 local function forceSystemCursorHidden()
-	if not Library._Unloaded and not IsTouchDevice() and cursorShowing and Library.MenuOpen and InputService.MouseIconEnabled then
+	if not IsTouchDevice() and cursorShowing and Library.MenuOpen and InputService.MouseIconEnabled then
 		InputService.MouseIconEnabled = false;
 	end;
 end;
 
 local function stepCursor(dt)
-	if Library._Unloaded or IsTouchDevice() or not cursorShowing or not Library.MenuOpen then return; end;
+	if IsTouchDevice() or not cursorShowing or not Library.MenuOpen then return; end;
 	local loc = getPointerLocation();
 	local targetX = loc.X + CURSOR_HOTSPOT_OFFSET.X;
 	local targetY = loc.Y + CURSOR_HOTSPOT_OFFSET.Y;
@@ -855,7 +780,7 @@ local function setCursorVisible(visible)
 end;
 
 local function showCustomCursor()
-	if Library._Unloaded or IsTouchDevice() or not Library.MenuOpen then return; end;
+	if IsTouchDevice() or not Library.MenuOpen then return; end;
 	if not cursorShowing then
 		cursorShowing = true;
 		previousIconEnabled = InputService.MouseIconEnabled;
@@ -873,7 +798,7 @@ end;
 local function hideCustomCursor()
 	if cursorBound then
 		cursorBound = false;
-		pcall(function() RunService:UnbindFromRenderStep(CURSOR_BIND_NAME); end);
+		RunService:UnbindFromRenderStep(CURSOR_BIND_NAME);
 	end;
 	if not cursorShowing then
 		if InputService.MouseIconEnabled ~= previousIconEnabled then
@@ -996,7 +921,7 @@ function Library:AddToolTip(InfoStr, HoverInstance)
 	local moveConn;
 
 	Library:GiveSignal(HoverInstance.MouseEnter:Connect(function()
-		if Library._Unloaded or IsTouchDevice() or not Library.MenuOpen or Library:MouseIsOverOpenedFrame() then return; end;
+		if IsTouchDevice() or not Library.MenuOpen or Library:MouseIsOverOpenedFrame() then return; end;
 		IsHovering = true;
 		local loc = getPointerLocation();
 		local clamped = ClampScreenPosition(Vector2.new(loc.X + 15, loc.Y + 12), Tooltip.AbsoluteSize);
@@ -1004,13 +929,12 @@ function Library:AddToolTip(InfoStr, HoverInstance)
 		Tooltip.Visible = true;
 		if not moveConn then
 			moveConn = InputService.InputChanged:Connect(function(change)
-				if Library._Unloaded or not IsHovering or not Library.MenuOpen then return; end;
+				if not IsHovering or not Library.MenuOpen then return; end;
 				if change.UserInputType == Enum.UserInputType.MouseMovement then
 					local pos = ClampScreenPosition(Vector2.new(change.Position.X + 15, change.Position.Y + 12), Tooltip.AbsoluteSize);
 					Tooltip.Position = UDim2.fromOffset(pos.X, pos.Y);
 				end;
 			end);
-			Library:GiveSignal(moveConn);
 		end;
 	end));
 
@@ -1079,7 +1003,6 @@ local BackdropCloseConn = nil;
 local BackdropToken = 0;
 
 local function RefreshBackdropVisibility(FadeTime)
-	if Library._Unloaded then return; end;
 	local ShouldShow = Library.BackdropEnabled and Library.MenuOpen;
 	BackdropToken += 1;
 	local Token = BackdropToken;
@@ -1185,11 +1108,11 @@ RebuildSnowflakes(Library.SnowDensity);
 
 local SnowElapsed = 0;
 Library:GiveSignal(RenderStepped:Connect(function(Delta)
-	if Library._Unloaded or not SnowLayer.Visible then return; end;
+	if not SnowLayer.Visible then return; end;
 	local particles = Library.SnowParticles;
 	local count = #particles;
 	if count == 0 then return; end;
-	SnowElapsed += math.min(Delta, 0.1);
+	SnowElapsed += Delta;
 	local maxX = math.max(1, math.floor(ViewportSize.X));
 	local maxY = ViewportSize.Y + 18;
 
@@ -1380,7 +1303,6 @@ function MobileSupport.Mount(opts)
 						end;
 					end;
 				end);
-				table.insert(mobileConns, conn);
 			end;
 		end));
 
@@ -1464,13 +1386,7 @@ end;
 Library.MobileSupport = MobileSupport;
 
 function Library:Unload()
-	if Library._Unloaded then return; end;
-	Library._Unloaded = true;
 	Library.MenuOpen = false;
-	if BackdropCloseConn then
-		BackdropCloseConn:Disconnect();
-		BackdropCloseConn = nil;
-	end;
 	RefreshSnowVisibility();
 	hideCustomCursor();
 	for Idx = #Library.Signals, 1, -1 do
@@ -1481,12 +1397,12 @@ function Library:Unload()
 		local Particle = table.remove(Library.SnowParticles, i);
 		if Particle and Particle.Frame then Particle.Frame:Destroy(); end;
 	end;
-	if Library.OnUnload then pcall(Library.OnUnload); end;
-	if type(getgenv) == 'function' and getgenv().GlowWareMobile and getgenv().GlowWareMobile.Destroy then
+	if Library.OnUnload then Library.OnUnload(); end;
+	if getgenv().GlowWareMobile and getgenv().GlowWareMobile.Destroy then
 		pcall(getgenv().GlowWareMobile.Destroy);
 	end;
-	if ScreenGui and ScreenGui.Parent then ScreenGui:Destroy(); end;
-	if CursorGui and CursorGui.Parent then CursorGui:Destroy(); end;
+	ScreenGui:Destroy();
+	CursorGui:Destroy();
 end;
 
 function Library:OnUnload(Callback) Library.OnUnload = Callback; end;
@@ -1494,7 +1410,6 @@ function Library:OnUnload(Callback) Library.OnUnload = Callback; end;
 Library:GiveSignal(ScreenGui.DescendantRemoving:Connect(function(Inst)
 	if Library.RegistryMap[Inst] then Library:RemoveFromRegistry(Inst); end;
 	Library.ColorPickerFrames[Inst] = nil;
-	Library.OpenedFrames[Inst] = nil;
 end));
 
 local BaseAddons = {};
@@ -2236,40 +2151,35 @@ do
 			ModeButtons[Mode] = ModeButton;
 		end;
 
-		local lastKeybindSig = nil;
 		function KeyPicker:Update()
 			if Info.NoUI or not Library.KeybindContainer then return; end;
 			local State = KeyPicker:GetState();
 			local text = string.format('[%s] %s (%s)', KeyPicker.Value, Info.Text, KeyPicker.Mode or 'None');
-			local sig = text .. '|' .. tostring(State);
 			ContainerLabel.Text = text;
 			EntryRow.Visible = true;
 			entryRecord.Visible = true;
-			if sig ~= lastKeybindSig then
-				lastKeybindSig = sig;
-				entryRecord.Width = Library:GetTextBounds(text, Library.Font, ContainerLabel.TextSize);
+			entryRecord.Width = Library:GetTextBounds(text, Library.Font, ContainerLabel.TextSize);
 
-				Tween(RowRail, 0.14, { BackgroundTransparency = State and 0 or 0.72 });
-				Tween(RowStroke, 0.14, { Transparency = State and 0.15 or 0.55 });
-				ContainerLabel.TextColor3 = State and Library.AccentColor or Library.FontColor;
-				if Library.RegistryMap[ContainerLabel] then
-					Library.RegistryMap[ContainerLabel].Properties.TextColor3 = State and 'AccentColor' or 'FontColor';
-				end;
-
-				local visibleCount = 0;
-				local widestEntryWidth = 0;
-				for i = 1, #Library.KeybindEntries do
-					local rec = Library.KeybindEntries[i];
-					if rec.Visible then
-						visibleCount += 1;
-						if rec.Width > widestEntryWidth then widestEntryWidth = rec.Width; end;
-					end;
-				end;
-				if Library.KeybindCountLabel then
-					Library.KeybindCountLabel.Text = tostring(visibleCount);
-				end;
-				ResizeSuite.fitKeybindList({ outer = Library.KeybindFrame }, widestEntryWidth, visibleCount, 224, 24, 30);
+			Tween(RowRail, 0.14, { BackgroundTransparency = State and 0 or 0.72 });
+			Tween(RowStroke, 0.14, { Transparency = State and 0.15 or 0.55 });
+			ContainerLabel.TextColor3 = State and Library.AccentColor or Library.FontColor;
+			if Library.RegistryMap[ContainerLabel] then
+				Library.RegistryMap[ContainerLabel].Properties.TextColor3 = State and 'AccentColor' or 'FontColor';
 			end;
+
+			local visibleCount = 0;
+			local widestEntryWidth = 0;
+			for i = 1, #Library.KeybindEntries do
+				local rec = Library.KeybindEntries[i];
+				if rec.Visible then
+					visibleCount += 1;
+					if rec.Width > widestEntryWidth then widestEntryWidth = rec.Width; end;
+				end;
+			end;
+			if Library.KeybindCountLabel then
+				Library.KeybindCountLabel.Text = tostring(visibleCount);
+			end;
+			ResizeSuite.fitKeybindList({ outer = Library.KeybindFrame }, widestEntryWidth, visibleCount, 224, 24, 30);
 		end;
 
 		function KeyPicker:GetState()
@@ -2310,7 +2220,6 @@ do
 
 		local Picking = false;
 		local pickToken = 0;
-		local activeCaptureConn = nil;
 
 		Library:GiveSignal(PickOuter.InputBegan:Connect(function(Input)
 			if IsPrimaryInput(Input) and not Library:MouseIsOverOpenedFrame() then
@@ -2322,26 +2231,20 @@ do
 
 				task.spawn(function()
 					local dots = 1;
-					while Picking and pickToken == token and not Library._Unloaded do
+					while Picking and pickToken == token do
 						task.wait(0.35);
-						if not Picking or pickToken ~= token or Library._Unloaded then break; end;
+						if not Picking or pickToken ~= token then break; end;
 						dots = (dots % 3) + 1;
 						DisplayLabel.Text = string.rep('.', dots);
 					end;
 				end);
 
 				task.delay(0.18, function()
-					if not Picking or pickToken ~= token or Library._Unloaded then return; end;
-					if activeCaptureConn then
-						activeCaptureConn:Disconnect();
-						activeCaptureConn = nil;
-					end;
-					activeCaptureConn = InputService.InputBegan:Connect(function(Captured)
+					if not Picking or pickToken ~= token then return; end;
+					local Event;
+					Event = InputService.InputBegan:Connect(function(Captured)
 						if not Picking or pickToken ~= token then return; end;
-						if activeCaptureConn then
-							activeCaptureConn:Disconnect();
-							activeCaptureConn = nil;
-						end;
+						Event:Disconnect();
 						Picking = false;
 
 						local Key;
@@ -2362,7 +2265,6 @@ do
 						Library:SafeCallback(KeyPicker.Changed, Captured.KeyCode or Captured.UserInputType);
 						Library:AttemptSave();
 					end);
-					Library:GiveSignal(activeCaptureConn);
 				end);
 			elseif Input.UserInputType == Enum.UserInputType.MouseButton2 and not Library:MouseIsOverOpenedFrame() then
 				ModeSelectOuter.Visible = true;
@@ -2545,7 +2447,7 @@ do
 
 				Tween(Btn.Inner, 0.09, { BackgroundColor3 = Library:GetLighterColor(Library.ElevatedColor, 1.32) });
 				task.delay(0.11, function()
-					if Btn.Inner and Btn.Inner.Parent and not Library._Unloaded then
+					if Btn.Inner and Btn.Inner.Parent then
 						Tween(Btn.Inner, 0.16, { BackgroundColor3 = Library.ElevatedColor });
 					end;
 				end);
@@ -4020,7 +3922,6 @@ function Library:SetWatermark(Text)
 end;
 
 function Library:Notify(Text, Time)
-	if Library._Unloaded then return; end;
 	local XSize, YSize = Library:GetTextBounds(Text, Library.Font, 14);
 	YSize = YSize + 10;
 
@@ -4097,7 +3998,7 @@ function Library:Notify(Text, Time)
 	ResizeSuite.tweenNotificationSize(TweenService, NotifyOuter, Vector2.new(XSize, YSize), YSize, true, openInfo);
 
 	task.delay(Time or 5, function()
-		if Library._Unloaded or not NotifyOuter or not NotifyOuter.Parent then return; end;
+		if not NotifyOuter or not NotifyOuter.Parent then return; end;
 		ResizeSuite.tweenNotificationSize(TweenService, NotifyOuter, Vector2.new(XSize, YSize), YSize, false, closeInfo);
 		task.wait(0.24);
 		if NotifyOuter and NotifyOuter.Parent then NotifyOuter:Destroy(); end;
@@ -4316,7 +4217,6 @@ function Library:CreateWindow(...)
 				resizeScheduled = true;
 				task.defer(function()
 					resizeScheduled = false;
-					if Library._Unloaded then return; end;
 					local Size = 0;
 					for _, Element in next, Groupbox.Container:GetChildren() do
 						if not Element:IsA('UIListLayout') and Element.Visible then
@@ -4442,7 +4342,6 @@ function Library:CreateWindow(...)
 	local CloseScaleInfo = TweenInfo.new(0.12, Enum.EasingStyle.Quad, Enum.EasingDirection.In);
 
 	function Library:Toggle()
-		if Library._Unloaded then return; end;
 		ToggleToken += 1;
 		local Token = ToggleToken;
 		Toggled = not Toggled;
@@ -4691,7 +4590,6 @@ Library.ThemeManager = ThemeManager;
 
 local lastPlayerSig = '';
 local function OnPlayerChange()
-	if Library._Unloaded then return; end;
 	local PlayerList = GetPlayersString();
 	local sig = table.concat(PlayerList, '\0');
 	if sig == lastPlayerSig then return; end;
@@ -4706,8 +4604,8 @@ end;
 Library:GiveSignal(Players.PlayerAdded:Connect(OnPlayerChange));
 Library:GiveSignal(Players.PlayerRemoving:Connect(OnPlayerChange));
 
-env.Library = Library;
-env.SaveManager = SaveManager;
-env.ThemeManager = ThemeManager;
-env.MobileSupport = MobileSupport;
+getgenv().Library = Library;
+getgenv().SaveManager = SaveManager;
+getgenv().ThemeManager = ThemeManager;
+getgenv().MobileSupport = MobileSupport;
 return Library;
