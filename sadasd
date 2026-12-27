@@ -80,13 +80,14 @@ local Library = {
 	SaveDebounceSeconds = 0.35;
 
 	Signals = {};
+	KeybindEntries = {};
 	ScreenGui = ScreenGui;
 };
 
 local function SetResamplerMode(inst, mode)
-	pcall(function()
+	if inst and inst:IsA('ImageLabel') then
 		inst.ResampleMode = mode or Enum.ResamplerMode.Default;
-	end);
+	end;
 end;
 
 local TweenInfoCache = {};
@@ -113,14 +114,14 @@ local function Tween(InstanceObj, Time, Goals, Style, Direction, InstantDuringLo
 	if not InstanceObj or not InstanceObj.Parent then return nil; end;
 	if (InstantDuringLoad ~= false) and (Library.IsLoading or Library.BatchDepth > 0) and (tonumber(Time) or 0) <= 0.25 then
 		for prop, val in next, Goals do
-			pcall(function() InstanceObj[prop] = val; end);
+			InstanceObj[prop] = val;
 		end;
 		return nil;
 	end;
 
 	local prev = ActiveTweens[InstanceObj];
 	if prev then
-		pcall(function() prev:Cancel(); end);
+		prev:Cancel();
 	end;
 
 	local token = (TweenTokens[InstanceObj] or 0) + 1;
@@ -128,7 +129,7 @@ local function Tween(InstanceObj, Time, Goals, Style, Direction, InstantDuringLo
 
 	local T = TweenService:Create(InstanceObj, GetTweenInfo(Time, Style, Direction), Goals);
 	ActiveTweens[InstanceObj] = T;
-	T.Completed:Connect(function()
+	T.Completed:Once(function()
 		if TweenTokens[InstanceObj] == token and ActiveTweens[InstanceObj] == T then
 			ActiveTweens[InstanceObj] = nil;
 		end;
@@ -150,12 +151,13 @@ end;
 
 local RainbowStep = 0;
 local Hue = 0;
+local RAINBOW_INTERVAL = 1 / 30;
 
 table.insert(Library.Signals, RenderStepped:Connect(function(Delta)
-	RainbowStep = RainbowStep + Delta;
-	if RainbowStep >= (1 / 60) then
+	RainbowStep += Delta;
+	if RainbowStep >= RAINBOW_INTERVAL then
 		RainbowStep = 0;
-		Hue = (Hue + (1 / 400)) % 1;
+		Hue = (Hue + (1 / 200)) % 1;
 		Library.CurrentRainbowHue = Hue;
 		Library.CurrentRainbowColor = Color3.fromHSV(Hue, 0.06, 0.85);
 	end;
@@ -382,14 +384,21 @@ function Library:UpdateDependencyBoxes()
 	end;
 end;
 
+local ResizeFlushScheduled = false;
 function Library:NotifyResize()
 	if Library.BatchDepth > 0 then
 		Library.PendingResizeNotify = true;
 		return;
 	end;
-	for _, Cb in next, Library.ResizeCallbacks do
-		task.defer(Cb);
-	end;
+	if ResizeFlushScheduled then return; end;
+	ResizeFlushScheduled = true;
+	task.defer(function()
+		ResizeFlushScheduled = false;
+		for i = 1, #Library.ResizeCallbacks do
+			local Cb = Library.ResizeCallbacks[i];
+			if Cb then Cb(); end;
+		end;
+	end);
 end;
 
 function Library:MapValue(Value, MinA, MaxA, MinB, MaxB)
@@ -398,13 +407,33 @@ function Library:MapValue(Value, MinA, MaxA, MinB, MaxB)
 	return MinB + (MaxB - MinB) * t;
 end;
 
+local TextBoundsCache = setmetatable({}, { __mode = 'k' });
 function Library:GetTextBounds(Text, Font, Size, Resolution)
-	local Bounds = TextService:GetTextSize(Text, Size, Font, Resolution or Vector2.new(1920, 1080));
+	local resX = Resolution and Resolution.X or 1920;
+	local resY = Resolution and Resolution.Y or 1080;
+	local resBucket = TextBoundsCache[Font];
+	if not resBucket then
+		resBucket = {};
+		TextBoundsCache[Font] = resBucket;
+	end;
+	local key = tostring(Size) .. '|' .. tostring(resX) .. '|' .. tostring(resY) .. '|' .. tostring(Text);
+	local cached = resBucket[key];
+	if cached then return cached[1], cached[2]; end;
+	local Bounds = TextService:GetTextSize(Text, Size, Font, Vector2.new(resX, resY));
+	resBucket[key] = { Bounds.X, Bounds.Y };
 	return Bounds.X, Bounds.Y;
 end;
 
 local function BindDragLoop(input, onMove, onEnd)
 	local changedConn, endedConn;
+	local ended = false;
+	local function finish()
+		if ended then return; end;
+		ended = true;
+		if changedConn then changedConn:Disconnect(); changedConn = nil; end;
+		if endedConn then endedConn:Disconnect(); endedConn = nil; end;
+		if onEnd then onEnd(); end;
+	end;
 	changedConn = InputService.InputChanged:Connect(function(change)
 		if change.UserInputType == Enum.UserInputType.MouseMovement or change.UserInputType == Enum.UserInputType.Touch then
 			onMove(Vector2.new(change.Position.X, change.Position.Y));
@@ -412,9 +441,7 @@ local function BindDragLoop(input, onMove, onEnd)
 	end);
 	endedConn = InputService.InputEnded:Connect(function(endInput)
 		if endInput == input or endInput.UserInputType == Enum.UserInputType.MouseButton1 or endInput.UserInputType == Enum.UserInputType.Touch then
-			if changedConn then changedConn:Disconnect(); end;
-			if endedConn then endedConn:Disconnect(); end;
-			if onEnd then onEnd(); end;
+			finish();
 		end;
 	end);
 	Library:GiveSignal(changedConn);
@@ -616,22 +643,26 @@ Library.ResizeKit = Kit;
 function Library:UpdateColorsUsingRegistry()
 	Library.AccentColorDark = Library:GetDarkerColor(Library.AccentColor);
 	Kit.theme.colors.accent = Library.AccentColor;
-	local frameDeadline = os.clock() + 0.008;
-	for _, Object in next, Library.Registry do
-		local inst = Object.Instance;
-		if inst and inst.Parent then
-			for Property, ColorIdx in next, Object.Properties do
-				if type(ColorIdx) == 'string' then
-					local val = Library[ColorIdx];
-					if val ~= nil then inst[Property] = val; end;
-				elseif type(ColorIdx) == 'function' then
-					inst[Property] = ColorIdx();
+	local batch = 0;
+	for i = 1, #Library.Registry do
+		local Object = Library.Registry[i];
+		if Object then
+			local inst = Object.Instance;
+			if inst and inst.Parent then
+				for Property, ColorIdx in next, Object.Properties do
+					if type(ColorIdx) == 'string' then
+						local val = Library[ColorIdx];
+						if val ~= nil then inst[Property] = val; end;
+					elseif type(ColorIdx) == 'function' then
+						inst[Property] = ColorIdx();
+					end;
 				end;
 			end;
 		end;
-		if os.clock() >= frameDeadline then
+		batch += 1;
+		if batch >= 160 then
+			batch = 0;
 			RunService.Heartbeat:Wait();
-			frameDeadline = os.clock() + 0.008;
 		end;
 	end;
 end;
@@ -692,15 +723,20 @@ local CursorArrow = makeArrow(ARROW_SIZE, 100, Library.AccentColor, 0, 'CustomCu
 Library:AddToRegistry(CursorArrow, { ImageColor3 = 'AccentColor'; });
 
 local cursorShowing = false;
+local cursorBound = false;
 local previousIconEnabled = InputService.MouseIconEnabled;
 local smoothPos = Vector2.new(-99999, -99999);
 local initializedPos = false;
 local CURSOR_BIND_NAME = 'GlowWare_SmoothCursor';
 
+local ARROW_HALF = ARROW_SIZE * 0.5;
+local OUTLINE_HALF = OUTLINE_SIZE * 0.5;
+local HALO_HALF = HALO_SIZE * 0.5;
+
 local function applyCursorPositions(x, y)
-	CursorArrow.Position = UDim2.fromOffset(x + ARROW_SIZE * 0.5, y + ARROW_SIZE * 0.5);
-	CursorOutline.Position = UDim2.fromOffset(x + OUTLINE_SIZE * 0.5, y + OUTLINE_SIZE * 0.5);
-	CursorHalo.Position = UDim2.fromOffset(x + HALO_SIZE * 0.5, y + HALO_SIZE * 0.5);
+	CursorArrow.Position = UDim2.fromOffset(x + ARROW_HALF, y + ARROW_HALF);
+	CursorOutline.Position = UDim2.fromOffset(x + OUTLINE_HALF, y + OUTLINE_HALF);
+	CursorHalo.Position = UDim2.fromOffset(x + HALO_HALF, y + HALO_HALF);
 end;
 
 local function forceSystemCursorHidden()
@@ -749,9 +785,10 @@ local function showCustomCursor()
 		cursorShowing = true;
 		previousIconEnabled = InputService.MouseIconEnabled;
 		setCursorVisible(true);
-		pcall(function()
+		if not cursorBound then
+			cursorBound = true;
 			RunService:BindToRenderStep(CURSOR_BIND_NAME, Enum.RenderPriority.Last.Value, stepCursor);
-		end);
+		end;
 	end;
 	initializedPos = false;
 	stepCursor(1 / 60);
@@ -759,9 +796,10 @@ local function showCustomCursor()
 end;
 
 local function hideCustomCursor()
-	pcall(function()
+	if cursorBound then
+		cursorBound = false;
 		RunService:UnbindFromRenderStep(CURSOR_BIND_NAME);
-	end);
+	end;
 	if not cursorShowing then
 		if InputService.MouseIconEnabled ~= previousIconEnabled then
 			InputService.MouseIconEnabled = previousIconEnabled;
@@ -793,6 +831,7 @@ function Library:MakeWireframeDraggable(Target, Cutoff, IsWindow)
 			if (DragStart.Y - Target.AbsolutePosition.Y) > (Cutoff or 40) then return; end;
 
 			local Wireframe = nil;
+			local Stroke = nil;
 			if IsWindow and Library.WireframeDrag then
 				Wireframe = Library:Create('Frame', {
 					Name = 'DragWireframe';
@@ -808,7 +847,7 @@ function Library:MakeWireframeDraggable(Target, Cutoff, IsWindow)
 					Parent = Library.ScreenGui;
 				});
 				Library:ApplyCorner(Wireframe, 4);
-				local Stroke = Library:Create('UIStroke', {
+				Stroke = Library:Create('UIStroke', {
 					Color = Library.AccentColor;
 					Thickness = 1.5;
 					ApplyStrokeMode = Enum.ApplyStrokeMode.Border;
@@ -830,9 +869,7 @@ function Library:MakeWireframeDraggable(Target, Cutoff, IsWindow)
 				if Wireframe then
 					Target.Position = Wireframe.Position;
 					Library:RemoveFromRegistry(Wireframe);
-					for _, child in ipairs(Wireframe:GetChildren()) do
-						if child:IsA('UIStroke') then Library:RemoveFromRegistry(child); end;
-					end;
+					if Stroke then Library:RemoveFromRegistry(Stroke); end;
 					Wireframe:Destroy();
 				end;
 			end);
@@ -883,7 +920,7 @@ function Library:AddToolTip(InfoStr, HoverInstance)
 	local IsHovering = false;
 	local moveConn;
 
-	HoverInstance.MouseEnter:Connect(function()
+	Library:GiveSignal(HoverInstance.MouseEnter:Connect(function()
 		if IsTouchDevice() or not Library.MenuOpen or Library:MouseIsOverOpenedFrame() then return; end;
 		IsHovering = true;
 		local loc = getPointerLocation();
@@ -899,20 +936,20 @@ function Library:AddToolTip(InfoStr, HoverInstance)
 				end;
 			end);
 		end;
-	end);
+	end));
 
-	HoverInstance.MouseLeave:Connect(function()
+	Library:GiveSignal(HoverInstance.MouseLeave:Connect(function()
 		IsHovering = false;
 		Tooltip.Visible = false;
 		if moveConn then
 			moveConn:Disconnect();
 			moveConn = nil;
 		end;
-	end);
+	end));
 end;
 
 function Library:OnHighlight(HighlightInstance, Target, Properties, PropertiesDefault)
-	HighlightInstance.MouseEnter:Connect(function()
+	Library:GiveSignal(HighlightInstance.MouseEnter:Connect(function()
 		local Reg = Library.RegistryMap[Target];
 		for Property, ColorIdx in next, Properties do
 			local TargetColor = Library[ColorIdx] or ColorIdx;
@@ -923,8 +960,8 @@ function Library:OnHighlight(HighlightInstance, Target, Properties, PropertiesDe
 			end;
 			if Reg and Reg.Properties[Property] then Reg.Properties[Property] = ColorIdx; end;
 		end;
-	end);
-	HighlightInstance.MouseLeave:Connect(function()
+	end));
+	Library:GiveSignal(HighlightInstance.MouseLeave:Connect(function()
 		local Reg = Library.RegistryMap[Target];
 		for Property, ColorIdx in next, PropertiesDefault do
 			local TargetColor = Library[ColorIdx] or ColorIdx;
@@ -935,7 +972,7 @@ function Library:OnHighlight(HighlightInstance, Target, Properties, PropertiesDe
 			end;
 			if Reg and Reg.Properties[Property] then Reg.Properties[Property] = ColorIdx; end;
 		end;
-	end);
+	end));
 end;
 
 local BackdropDim = Library:Create('Frame', {
@@ -1045,7 +1082,7 @@ local function RebuildSnowflakes(Count)
 		local Particle = table.remove(Library.SnowParticles, i);
 		if Particle and Particle.Frame then Particle.Frame:Destroy(); end;
 	end;
-	for i = 1, (Count or Library.SnowDensity) do
+	for _ = 1, (Count or Library.SnowDensity) do
 		table.insert(Library.SnowParticles, CreateSnowflake(true));
 	end;
 end;
@@ -1071,13 +1108,16 @@ RebuildSnowflakes(Library.SnowDensity);
 
 local SnowElapsed = 0;
 Library:GiveSignal(RenderStepped:Connect(function(Delta)
-	if not SnowLayer.Visible or #Library.SnowParticles == 0 then return; end;
+	if not SnowLayer.Visible then return; end;
+	local particles = Library.SnowParticles;
+	local count = #particles;
+	if count == 0 then return; end;
 	SnowElapsed += Delta;
 	local maxX = math.max(1, math.floor(ViewportSize.X));
 	local maxY = ViewportSize.Y + 18;
 
-	for i = 1, #Library.SnowParticles do
-		local Flake = Library.SnowParticles[i];
+	for i = 1, count do
+		local Flake = particles[i];
 		Flake.Y += Flake.SpeedY * Delta;
 		local CurrentX = Flake.X + math.sin(SnowElapsed * Flake.DriftFreq + Flake.Phase) * Flake.DriftAmp;
 		if Flake.Y > maxY then
@@ -1235,6 +1275,7 @@ function MobileSupport.Mount(opts)
 	local LockOuter, LockBtn = CreateMobileButton('Lock', 'Unlock UI', UDim2.new(0, 10, 0, 10 + BTN_H + (BTN_GAP - BTN_H)));
 
 	local IsUnlocked = false;
+	local mobileConns = {};
 
 	local function BindMobileButtonAction(Btn, Outer, ClickAction)
 		local dragging = false;
@@ -1243,7 +1284,7 @@ function MobileSupport.Mount(opts)
 		local startPos = nil;
 		local hasMoved = false;
 
-		Btn.InputBegan:Connect(function(input)
+		table.insert(mobileConns, Btn.InputBegan:Connect(function(input)
 			if input.UserInputType == Enum.UserInputType.MouseButton1
 				or input.UserInputType == Enum.UserInputType.Touch then
 				dragging = true;
@@ -1263,9 +1304,9 @@ function MobileSupport.Mount(opts)
 					end;
 				end);
 			end;
-		end);
+		end));
 
-		InputService.InputChanged:Connect(function(input)
+		table.insert(mobileConns, InputService.InputChanged:Connect(function(input)
 			if input == dragInput and dragging then
 				local delta = input.Position - dragStart;
 				if delta.Magnitude > 3 then
@@ -1278,7 +1319,7 @@ function MobileSupport.Mount(opts)
 					);
 				end;
 			end;
-		end);
+		end));
 	end;
 
 	BindMobileButtonAction(ToggleBtn, ToggleOuter, function()
@@ -1322,6 +1363,10 @@ function MobileSupport.Mount(opts)
 		LockBtn = LockBtn;
 		IsUnlocked = function() return IsUnlocked; end;
 		Destroy = function()
+			for i = #mobileConns, 1, -1 do
+				local c = table.remove(mobileConns, i);
+				if c and c.Connected then c:Disconnect(); end;
+			end;
 			if MobileGui then MobileGui:Destroy(); end;
 		end;
 	};
@@ -1431,6 +1476,7 @@ do
 		Library.ColorPickerFrames[PickerFrameOuter] = true;
 
 		local function RepositionPicker()
+			if not PickerFrameOuter.Visible then return; end;
 			local Inset = GetGuiInsetOffset();
 			local raw = Vector2.new(
 				DisplayFrame.AbsolutePosition.X - Inset.X,
@@ -1440,7 +1486,7 @@ do
 			PickerFrameOuter.Position = UDim2.fromOffset(clamped.X, clamped.Y);
 		end;
 
-		DisplayFrame:GetPropertyChangedSignal('AbsolutePosition'):Connect(RepositionPicker);
+		Library:GiveSignal(DisplayFrame:GetPropertyChangedSignal('AbsolutePosition'):Connect(RepositionPicker));
 
 		local PickerFrameInner = Library:Create('Frame', {
 			BackgroundColor3 = Library.BackgroundColor;
@@ -1676,6 +1722,7 @@ do
 			});
 
 			local function updateMenuPosition()
+				if not ContextMenu.Container.Visible then return; end;
 				local Inset = GetGuiInsetOffset();
 				local raw = Vector2.new(
 					(DisplayFrame.AbsolutePosition.X + DisplayFrame.AbsoluteSize.X) + 4 - Inset.X,
@@ -1696,13 +1743,13 @@ do
 				updateMenuPosition();
 			end;
 
-			DisplayFrame:GetPropertyChangedSignal('AbsolutePosition'):Connect(updateMenuPosition);
-			Layout:GetPropertyChangedSignal('AbsoluteContentSize'):Connect(updateMenuSize);
+			Library:GiveSignal(DisplayFrame:GetPropertyChangedSignal('AbsolutePosition'):Connect(updateMenuPosition));
+			Library:GiveSignal(Layout:GetPropertyChangedSignal('AbsoluteContentSize'):Connect(updateMenuSize));
 			task.defer(updateMenuSize);
 
 			Library:AddToRegistry(ContextMenu.Inner, { BackgroundColor3 = 'BackgroundColor'; BorderColor3 = 'OutlineColor'; });
 
-			function ContextMenu:Show() self.Container.Visible = true; end;
+			function ContextMenu:Show() self.Container.Visible = true; updateMenuPosition(); end;
 			function ContextMenu:Hide() self.Container.Visible = false; end;
 
 			function ContextMenu:AddOption(Str, Callback)
@@ -1717,10 +1764,10 @@ do
 					TextXAlignment = Enum.TextXAlignment.Left;
 				});
 				Library:OnHighlight(Button, Button, { TextColor3 = 'AccentColor' }, { TextColor3 = 'FontColor' });
-				Button.InputBegan:Connect(function(Input)
+				Library:GiveSignal(Button.InputBegan:Connect(function(Input)
 					if not IsPrimaryInput(Input) then return; end;
 					Callback();
-				end);
+				end));
 				table.insert(self.Options, Button);
 			end;
 
@@ -1771,7 +1818,7 @@ do
 			Parent = HueSelectorInner;
 		});
 
-		HueBox.FocusLost:Connect(function(enter)
+		Library:GiveSignal(HueBox.FocusLost:Connect(function(enter)
 			if enter then
 				local success, result = pcall(Color3.fromHex, HueBox.Text);
 				if success and typeof(result) == 'Color3' then
@@ -1779,10 +1826,10 @@ do
 				end;
 			end;
 			ColorPicker:Display();
-		end);
+		end));
 
 		if RgbBox then
-			RgbBox.FocusLost:Connect(function(enter)
+			Library:GiveSignal(RgbBox.FocusLost:Connect(function(enter)
 				if enter then
 					local r, g, b = RgbBox.Text:match('(%d+),%s*(%d+),%s*(%d+)');
 					if r and g and b then
@@ -1790,7 +1837,7 @@ do
 					end;
 				end;
 				ColorPicker:Display();
-			end);
+			end));
 		end;
 
 		function ColorPicker:Display()
@@ -1834,9 +1881,9 @@ do
 					Library.OpenedFrames[Frame] = nil;
 				end;
 			end;
-			RepositionPicker();
 			PickerFrameOuter.Visible = true;
 			Library.OpenedFrames[PickerFrameOuter] = true;
+			RepositionPicker();
 		end;
 
 		function ColorPicker:Hide()
@@ -1867,12 +1914,12 @@ do
 			ColorPicker:Display();
 		end;
 
-		SatVibMap.InputBegan:Connect(function(Input)
+		Library:GiveSignal(SatVibMap.InputBegan:Connect(function(Input)
 			if IsPrimaryInput(Input) then
 				updateSatVib(Vector2.new(Input.Position.X, Input.Position.Y));
 				BindDragLoop(Input, updateSatVib, function() Library:AttemptSave(); end);
 			end;
-		end);
+		end));
 
 		local function updateHue(point)
 			local MinY = HueSelectorInner.AbsolutePosition.Y;
@@ -1881,21 +1928,21 @@ do
 			ColorPicker:Display();
 		end;
 
-		HueSelectorInner.InputBegan:Connect(function(Input)
+		Library:GiveSignal(HueSelectorInner.InputBegan:Connect(function(Input)
 			if IsPrimaryInput(Input) then
 				updateHue(Vector2.new(Input.Position.X, Input.Position.Y));
 				BindDragLoop(Input, updateHue, function() Library:AttemptSave(); end);
 			end;
-		end);
+		end));
 
-		DisplayFrame.InputBegan:Connect(function(Input)
+		Library:GiveSignal(DisplayFrame.InputBegan:Connect(function(Input)
 			if IsPrimaryInput(Input) and not Library:MouseIsOverOpenedFrame() then
 				if PickerFrameOuter.Visible then ColorPicker:Hide(); else ContextMenu:Hide(); ColorPicker:Show(); end;
 			elseif Input.UserInputType == Enum.UserInputType.MouseButton2 and not Library:MouseIsOverOpenedFrame() then
 				ContextMenu:Show();
 				ColorPicker:Hide();
 			end;
-		end);
+		end));
 
 		if TransparencyBoxInner then
 			local function updateTransparency(point)
@@ -1905,12 +1952,12 @@ do
 				ColorPicker:Display();
 			end;
 
-			TransparencyBoxInner.InputBegan:Connect(function(Input)
+			Library:GiveSignal(TransparencyBoxInner.InputBegan:Connect(function(Input)
 				if IsPrimaryInput(Input) then
 					updateTransparency(Vector2.new(Input.Position.X, Input.Position.Y));
 					BindDragLoop(Input, updateTransparency, function() Library:AttemptSave(); end);
 				end;
-			end);
+			end));
 		end;
 
 		Library:GiveSignal(InputService.InputBegan:Connect(function(Input)
@@ -2001,13 +2048,14 @@ do
 
 		Library:ApplyCorner(ModeSelectOuter, 3);
 
-		ToggleLabel:GetPropertyChangedSignal('AbsolutePosition'):Connect(function()
+		Library:GiveSignal(ToggleLabel:GetPropertyChangedSignal('AbsolutePosition'):Connect(function()
+			if not ModeSelectOuter.Visible then return; end;
 			local Inset = GetGuiInsetOffset();
 			ModeSelectOuter.Position = UDim2.fromOffset(
 				ToggleLabel.AbsolutePosition.X + ToggleLabel.AbsoluteSize.X + 4 - Inset.X,
 				ToggleLabel.AbsolutePosition.Y + 1 - Inset.Y
 			);
-		end);
+		end));
 
 		local ModeSelectInner = Library:Create('Frame', {
 			BackgroundColor3 = Library.BackgroundColor;
@@ -2060,6 +2108,9 @@ do
 			Parent = EntryRow;
 		}, true);
 
+		local entryRecord = { Row = EntryRow, Label = ContainerLabel, Visible = false, Width = 0 };
+		table.insert(Library.KeybindEntries, entryRecord);
+
 		local Modes = Info.Modes or { 'Always', 'Toggle', 'Hold' };
 		local ModeButtons = {};
 
@@ -2088,13 +2139,13 @@ do
 				if Library.RegistryMap[Label] then Library.RegistryMap[Label].Properties.TextColor3 = 'FontColor'; end;
 			end;
 
-			Label.InputBegan:Connect(function(Input)
+			Library:GiveSignal(Label.InputBegan:Connect(function(Input)
 				if IsPrimaryInput(Input) then
 					ModeButton:Select();
 					KeyPicker:Update();
 					Library:AttemptSave();
 				end;
-			end);
+			end));
 
 			if Mode == KeyPicker.Mode then ModeButton:Select(); end;
 			ModeButtons[Mode] = ModeButton;
@@ -2103,8 +2154,12 @@ do
 		function KeyPicker:Update()
 			if Info.NoUI or not Library.KeybindContainer then return; end;
 			local State = KeyPicker:GetState();
-			ContainerLabel.Text = string.format('[%s] %s (%s)', KeyPicker.Value, Info.Text, KeyPicker.Mode or 'None');
+			local text = string.format('[%s] %s (%s)', KeyPicker.Value, Info.Text, KeyPicker.Mode or 'None');
+			ContainerLabel.Text = text;
 			EntryRow.Visible = true;
+			entryRecord.Visible = true;
+			entryRecord.Width = Library:GetTextBounds(text, Library.Font, ContainerLabel.TextSize);
+
 			Tween(RowRail, 0.14, { BackgroundTransparency = State and 0 or 0.72 });
 			Tween(RowStroke, 0.14, { Transparency = State and 0.15 or 0.55 });
 			ContainerLabel.TextColor3 = State and Library.AccentColor or Library.FontColor;
@@ -2114,14 +2169,11 @@ do
 
 			local visibleCount = 0;
 			local widestEntryWidth = 0;
-			for _, Row in next, Library.KeybindContainer:GetChildren() do
-				if Row:IsA('Frame') and Row.Visible then
+			for i = 1, #Library.KeybindEntries do
+				local rec = Library.KeybindEntries[i];
+				if rec.Visible then
 					visibleCount += 1;
-					local lbl = Row:FindFirstChildOfClass('TextLabel');
-					if lbl then
-						local w = Library:GetTextBounds(lbl.Text, Library.Font, lbl.TextSize);
-						if w > widestEntryWidth then widestEntryWidth = w; end;
-					end;
+					if rec.Width > widestEntryWidth then widestEntryWidth = rec.Width; end;
 				end;
 			end;
 			if Library.KeybindCountLabel then
@@ -2169,7 +2221,7 @@ do
 		local Picking = false;
 		local pickToken = 0;
 
-		PickOuter.InputBegan:Connect(function(Input)
+		Library:GiveSignal(PickOuter.InputBegan:Connect(function(Input)
 			if IsPrimaryInput(Input) and not Library:MouseIsOverOpenedFrame() then
 				if Picking then return; end;
 				Picking = true;
@@ -2217,7 +2269,7 @@ do
 			elseif Input.UserInputType == Enum.UserInputType.MouseButton2 and not Library:MouseIsOverOpenedFrame() then
 				ModeSelectOuter.Visible = true;
 			end;
-		end);
+		end));
 
 		Library:GiveSignal(InputService.InputBegan:Connect(function(Input)
 			if not Picking and KeyPicker.Mode == 'Toggle' then
@@ -2384,23 +2436,13 @@ do
 		end;
 
 		local function InitEvents(Btn)
-			local function WaitForEvent(event, timeout, validator)
-				local bindable = Instance.new('BindableEvent');
-				local connection = event:Once(function(...)
-					bindable:Fire(type(validator) == 'function' and validator(...) or false);
-				end);
-				task.delay(timeout, function()
-					if connection.Connected then connection:Disconnect(); end;
-					bindable:Fire(false);
-				end);
-				return bindable.Event:Wait();
-			end;
+			local activeConfirmConn = nil;
 
 			local function ValidateClick(Input)
 				return not Library:MouseIsOverOpenedFrame() and IsPrimaryInput(Input);
 			end;
 
-			Btn.Outer.InputBegan:Connect(function(Input)
+			Library:GiveSignal(Btn.Outer.InputBegan:Connect(function(Input)
 				if not ValidateClick(Input) or Btn.Locked then return; end;
 
 				Tween(Btn.Inner, 0.09, { BackgroundColor3 = Library:GetLighterColor(Library.ElevatedColor, 1.32) });
@@ -2417,20 +2459,36 @@ do
 					Btn.Label.Text = 'Are you sure?';
 					Btn.Locked = true;
 
-					local clicked = WaitForEvent(Btn.Outer.InputBegan, 0.5, ValidateClick);
+					local resolved = false;
+					local function finishConfirm(confirmed)
+						if resolved then return; end;
+						resolved = true;
+						if activeConfirmConn then
+							activeConfirmConn:Disconnect();
+							activeConfirmConn = nil;
+						end;
+						Library:RemoveFromRegistry(Btn.Label);
+						Library:AddToRegistry(Btn.Label, { TextColor3 = 'FontColor' });
+						Btn.Label.TextColor3 = Library.FontColor;
+						Btn.Label.Text = Btn.Text;
+						Btn.Locked = false;
+						if confirmed then Library:SafeCallback(Btn.Func); end;
+					end;
 
-					Library:RemoveFromRegistry(Btn.Label);
-					Library:AddToRegistry(Btn.Label, { TextColor3 = 'FontColor' });
-					Btn.Label.TextColor3 = Library.FontColor;
-					Btn.Label.Text = Btn.Text;
-					task.defer(rawset, Btn, 'Locked', false);
+					activeConfirmConn = Btn.Outer.InputBegan:Connect(function(nextInput)
+						if ValidateClick(nextInput) then
+							finishConfirm(true);
+						end;
+					end);
 
-					if clicked then Library:SafeCallback(Btn.Func); end;
+					task.delay(0.5, function()
+						finishConfirm(false);
+					end);
 					return;
 				end;
 
 				Library:SafeCallback(Btn.Func);
-			end);
+			end));
 		end;
 
 		Button.Outer, Button.Inner, Button.Label = CreateBaseButton(Button);
@@ -2587,8 +2645,8 @@ do
 			end;
 		end;
 
-		TextBoxOuter.MouseEnter:Connect(function() IsHovered = true; AnimateInputState(); end);
-		TextBoxOuter.MouseLeave:Connect(function() IsHovered = false; AnimateInputState(); end);
+		Library:GiveSignal(TextBoxOuter.MouseEnter:Connect(function() IsHovered = true; AnimateInputState(); end));
+		Library:GiveSignal(TextBoxOuter.MouseLeave:Connect(function() IsHovered = false; AnimateInputState(); end));
 
 		function Textbox:SetValue(Text)
 			Text = tostring(Text or '');
@@ -2601,17 +2659,17 @@ do
 		end;
 
 		if Textbox.Finished then
-			Box.FocusLost:Connect(function(enter)
+			Library:GiveSignal(Box.FocusLost:Connect(function(enter)
 				if not enter then return; end;
 				Textbox:SetValue(Box.Text);
 				Library:AttemptSave();
-			end);
+			end));
 		else
-			Box:GetPropertyChangedSignal('Text'):Connect(function()
+			Library:GiveSignal(Box:GetPropertyChangedSignal('Text'):Connect(function()
 				if Library.IsLoading then return; end;
 				Textbox:SetValue(Box.Text);
 				Library:AttemptSave();
-			end);
+			end));
 		end;
 
 		local function Update()
@@ -2634,13 +2692,15 @@ do
 					end;
 				end;
 			end;
-			Tween(Box, 0.08, { Position = targetPos });
+			if Box.Position ~= targetPos then
+				Tween(Box, 0.08, { Position = targetPos });
+			end;
 		end;
 
-		Box.Focused:Connect(function() IsFocused = true; AnimateInputState(); Update(); end);
-		Box.FocusLost:Connect(function() IsFocused = false; AnimateInputState(); Update(); end);
-		Box:GetPropertyChangedSignal('Text'):Connect(Update);
-		Box:GetPropertyChangedSignal('CursorPosition'):Connect(Update);
+		Library:GiveSignal(Box.Focused:Connect(function() IsFocused = true; AnimateInputState(); Update(); end));
+		Library:GiveSignal(Box.FocusLost:Connect(function() IsFocused = false; AnimateInputState(); Update(); end));
+		Library:GiveSignal(Box:GetPropertyChangedSignal('Text'):Connect(Update));
+		Library:GiveSignal(Box:GetPropertyChangedSignal('CursorPosition'):Connect(Update));
 		task.defer(Update);
 
 		Library:AddToRegistry(Box, { TextColor3 = 'FontColor'; });
@@ -2715,17 +2775,20 @@ do
 			Parent = ToggleOuter;
 		});
 
+		local lastAvailableWidth = -1;
 		local function SyncToggleRowSize()
 			if Container and Container.Parent and Container.AbsoluteSize.X > 0 then
 				local Available = math.max(120, Container.AbsoluteSize.X - 24);
-				ToggleRegion.Size = UDim2.new(0, Available, 1, 0);
-				ToggleLabel.Size = UDim2.new(0, Available, 1, 0);
+				if Available ~= lastAvailableWidth then
+					lastAvailableWidth = Available;
+					ToggleRegion.Size = UDim2.new(0, Available, 1, 0);
+					ToggleLabel.Size = UDim2.new(0, Available, 1, 0);
+				end;
 			end;
 		end;
 
 		table.insert(Library.ResizeCallbacks, SyncToggleRowSize);
 		SyncToggleRowSize();
-		task.defer(SyncToggleRowSize);
 
 		local HoveringToggle = false;
 		function Toggle:UpdateColors() Toggle:Display(); end;
@@ -2752,18 +2815,18 @@ do
 			end;
 		end;
 
-		ToggleRegion.MouseEnter:Connect(function()
+		Library:GiveSignal(ToggleRegion.MouseEnter:Connect(function()
 			if IsTouchDevice() or Library:MouseIsOverOpenedFrame() then return; end;
 			HoveringToggle = true;
 			ToggleOuter.BorderColor3 = Library.AccentColor;
 			Toggle:Display();
-		end);
+		end));
 
-		ToggleRegion.MouseLeave:Connect(function()
+		Library:GiveSignal(ToggleRegion.MouseLeave:Connect(function()
 			HoveringToggle = false;
 			ToggleOuter.BorderColor3 = Library.Black;
 			Toggle:Display();
-		end);
+		end));
 
 		function Toggle:OnChanged(Func) Toggle.Changed = Func; Func(Toggle.Value); end;
 
@@ -2784,13 +2847,13 @@ do
 			Library:UpdateDependencyBoxes();
 		end;
 
-		ToggleRegion.InputBegan:Connect(function(Input)
+		Library:GiveSignal(ToggleRegion.InputBegan:Connect(function(Input)
 			if IsPrimaryInput(Input) and not Library:MouseIsOverOpenedFrame() then
 				if Library:IsMouseOverColorPicker(Toggle) then return; end;
 				Toggle:SetValue(not Toggle.Value);
 				Library:AttemptSave();
 			end;
-		end);
+		end));
 
 		if Toggle.Risky then
 			Library:RemoveFromRegistry(ToggleLabel);
@@ -2915,8 +2978,8 @@ do
 			end;
 		end;
 
-		SliderOuter.MouseEnter:Connect(function() Hovering = true; AnimateSliderState(); end);
-		SliderOuter.MouseLeave:Connect(function() Hovering = false; AnimateSliderState(); end);
+		Library:GiveSignal(SliderOuter.MouseEnter:Connect(function() Hovering = true; AnimateSliderState(); end));
+		Library:GiveSignal(SliderOuter.MouseLeave:Connect(function() Hovering = false; AnimateSliderState(); end));
 
 		function Slider:UpdateColors()
 			Fill.BackgroundColor3 = Library.AccentColor;
@@ -2933,10 +2996,10 @@ do
 			local X = math.ceil(Library:MapValue(Slider.Value, Slider.Min, Slider.Max, 0, Width));
 			local TargetSize = UDim2.new(0, X, 1, 0);
 
-			if Instant or Library.IsLoading or Library.BatchDepth > 0 then
+			if Instant or Library.IsLoading or Library.BatchDepth > 0 or Dragging then
 				Fill.Size = TargetSize;
 			else
-				Tween(Fill, Dragging and 0.03 or 0.16, { Size = TargetSize }, Dragging and Enum.EasingStyle.Sine or Enum.EasingStyle.Quint);
+				Tween(Fill, 0.16, { Size = TargetSize }, Enum.EasingStyle.Quint);
 			end;
 			HideBorderRight.Visible = not (X == Width or X == 0);
 		end;
@@ -2970,13 +3033,13 @@ do
 			local nValue = Slider:GetValueFromXOffset(nX);
 			if nValue ~= Slider.Value then
 				Slider.Value = nValue;
-				Slider:Display(false);
+				Slider:Display(true);
 				Library:SafeCallback(Slider.Callback, Slider.Value);
 				Library:SafeCallback(Slider.Changed, Slider.Value);
 			end;
 		end;
 
-		SliderInner.InputBegan:Connect(function(Input)
+		Library:GiveSignal(SliderInner.InputBegan:Connect(function(Input)
 			if IsPrimaryInput(Input) and not Library:MouseIsOverOpenedFrame() then
 				Dragging = true;
 				AnimateSliderState();
@@ -2989,7 +3052,7 @@ do
 					Library:AttemptSave();
 				end);
 			end;
-		end);
+		end));
 
 		Slider:Display(true);
 		Groupbox:AddBlank(Info.BlankSize or 6);
@@ -3115,8 +3178,8 @@ do
 			end;
 		end;
 
-		SliderOuter.MouseEnter:Connect(function() Hovering = true; AnimateDualState(); end);
-		SliderOuter.MouseLeave:Connect(function() Hovering = false; AnimateDualState(); end);
+		Library:GiveSignal(SliderOuter.MouseEnter:Connect(function() Hovering = true; AnimateDualState(); end));
+		Library:GiveSignal(SliderOuter.MouseLeave:Connect(function() Hovering = false; AnimateDualState(); end));
 
 		local function Round(Value)
 			if DualSlider.Rounding == 0 then return math.floor(Value); end;
@@ -3132,17 +3195,15 @@ do
 			local MaxX = math.clamp(math.ceil(Library:MapValue(DualSlider.MaxValue, DualSlider.Min, DualSlider.Max, 0, Width)), 0, Width);
 			local Span = math.max(0, MaxX - MinX);
 
-			if Instant or Library.IsLoading or Library.BatchDepth > 0 then
+			if Instant or Library.IsLoading or Library.BatchDepth > 0 or ActiveThumb then
 				RangeFill.Position = UDim2.fromOffset(MinX, 0);
 				RangeFill.Size = UDim2.new(0, Span, 1, 0);
 				MinGrip.Position = UDim2.fromOffset(MinX, 0);
 				MaxGrip.Position = UDim2.fromOffset(math.max(0, MaxX - 4), 0);
 			else
-				local Speed = ActiveThumb and 0.03 or 0.16;
-				local Style = ActiveThumb and Enum.EasingStyle.Sine or Enum.EasingStyle.Quint;
-				Tween(RangeFill, Speed, { Position = UDim2.fromOffset(MinX, 0), Size = UDim2.new(0, Span, 1, 0) }, Style);
-				Tween(MinGrip, Speed, { Position = UDim2.fromOffset(MinX, 0) }, Style);
-				Tween(MaxGrip, Speed, { Position = UDim2.fromOffset(math.max(0, MaxX - 4), 0) }, Style);
+				Tween(RangeFill, 0.16, { Position = UDim2.fromOffset(MinX, 0), Size = UDim2.new(0, Span, 1, 0) }, Enum.EasingStyle.Quint);
+				Tween(MinGrip, 0.16, { Position = UDim2.fromOffset(MinX, 0) }, Enum.EasingStyle.Quint);
+				Tween(MaxGrip, 0.16, { Position = UDim2.fromOffset(math.max(0, MaxX - 4), 0) }, Enum.EasingStyle.Quint);
 			end;
 		end;
 
@@ -3161,7 +3222,7 @@ do
 
 		function DualSlider:OnChanged(Func) DualSlider.Changed = Func; Func(DualSlider.MinValue, DualSlider.MaxValue); end;
 
-		SliderInner.InputBegan:Connect(function(Input)
+		Library:GiveSignal(SliderInner.InputBegan:Connect(function(Input)
 			if IsPrimaryInput(Input) and not Library:MouseIsOverOpenedFrame() then
 				local Width = SliderInner.AbsoluteSize.X > 0 and SliderInner.AbsoluteSize.X or DualSlider.MaxSize;
 				local ClickX = math.clamp(Input.Position.X - SliderInner.AbsolutePosition.X, 0, Width);
@@ -3184,7 +3245,7 @@ do
 						else DualSlider.MaxValue = Val; end;
 					end;
 
-					DualSlider:Display(false);
+					DualSlider:Display(true);
 					if DualSlider.MinValue ~= OldMin or DualSlider.MaxValue ~= OldMax then
 						Library:SafeCallback(DualSlider.Callback, DualSlider.MinValue, DualSlider.MaxValue);
 						Library:SafeCallback(DualSlider.Changed, DualSlider.MinValue, DualSlider.MaxValue);
@@ -3195,7 +3256,7 @@ do
 					Library:AttemptSave();
 				end);
 			end;
-		end);
+		end));
 
 		DualSlider:Display(true);
 		Groupbox:AddBlank(Info.BlankSize or 6);
@@ -3350,6 +3411,7 @@ do
 		});
 
 		local function RecalculateListPosition()
+			if not ListOuter.Visible then return; end;
 			local Inset = GetGuiInsetOffset();
 			local raw = Vector2.new(
 				DropdownOuter.AbsolutePosition.X - Inset.X,
@@ -3364,10 +3426,10 @@ do
 			RecalculateListPosition();
 		end;
 
-		DropdownOuter:GetPropertyChangedSignal('AbsolutePosition'):Connect(RecalculateListPosition);
-		DropdownOuter:GetPropertyChangedSignal('AbsoluteSize'):Connect(function()
+		Library:GiveSignal(DropdownOuter:GetPropertyChangedSignal('AbsolutePosition'):Connect(RecalculateListPosition));
+		Library:GiveSignal(DropdownOuter:GetPropertyChangedSignal('AbsoluteSize'):Connect(function()
 			if IsOpen then ApplyDropdownFit(); end;
-		end);
+		end));
 
 		local function AnimateDropdownButtonState()
 			if IsOpen then
@@ -3379,10 +3441,10 @@ do
 			end;
 		end;
 
-		DropdownTrigger.MouseEnter:Connect(function() Tween(DropdownStroke, 0.12, { Color = Library.AccentColor, Transparency = 0.15 }); end);
-		DropdownTrigger.MouseLeave:Connect(function()
+		Library:GiveSignal(DropdownTrigger.MouseEnter:Connect(function() Tween(DropdownStroke, 0.12, { Color = Library.AccentColor, Transparency = 0.15 }); end));
+		Library:GiveSignal(DropdownTrigger.MouseLeave:Connect(function()
 			if not IsOpen then Tween(DropdownStroke, 0.16, { Color = Library.OutlineColor, Transparency = 0.35 }); end;
-		end);
+		end));
 
 		function Dropdown:Display()
 			if Info.Multi then
@@ -3456,20 +3518,20 @@ do
 					entry = { Button = Button, Label = ButtonLabel, Value = Value };
 					ButtonPool[i] = entry;
 
-					Button.MouseEnter:Connect(function()
+					Library:GiveSignal(Button.MouseEnter:Connect(function()
 						local sel = Info.Multi and (Dropdown.Value and Dropdown.Value[entry.Value]) or (Dropdown.Value == entry.Value);
 						Tween(Button, 0.12, { BackgroundColor3 = Library:GetLighterColor(Library.ElevatedColor, 1.15) });
 						Tween(ButtonLabel, 0.12, { Position = UDim2.new(0, 11, 0, 0) });
 						ButtonLabel.TextColor3 = sel and Library.AccentColor or Library.FontColor;
-					end);
+					end));
 
-					Button.MouseLeave:Connect(function()
+					Library:GiveSignal(Button.MouseLeave:Connect(function()
 						local sel = Info.Multi and (Dropdown.Value and Dropdown.Value[entry.Value]) or (Dropdown.Value == entry.Value);
 						Tween(Button, 0.14, { BackgroundColor3 = sel and Library.ElevatedColor or Library.MainColor });
 						Tween(ButtonLabel, 0.14, { Position = UDim2.new(0, 8, 0, 0) });
-					end);
+					end));
 
-					Button.MouseButton1Click:Connect(function()
+					Library:GiveSignal(Button.MouseButton1Click:Connect(function()
 						local val = entry.Value;
 						local activeCount = Dropdown:GetActiveValues();
 						local isSelected = Info.Multi and (Dropdown.Value and Dropdown.Value[val]) or (Dropdown.Value == val);
@@ -3488,7 +3550,7 @@ do
 							Library:AttemptSave();
 							if not Info.Multi then Dropdown:CloseDropdown(); end;
 						end;
-					end);
+					end));
 				end;
 
 				entry.Value = Value;
@@ -3509,8 +3571,8 @@ do
 
 		function Dropdown:OpenDropdown()
 			IsOpen = true;
-			ApplyDropdownFit();
 			ListOuter.Visible = true;
+			ApplyDropdownFit();
 			Library.OpenedFrames[ListOuter] = true;
 			AnimateDropdownButtonState();
 			Tween(DropdownArrow, 0.18, { Rotation = 180 }, Enum.EasingStyle.Quint);
@@ -3547,9 +3609,9 @@ do
 			Library:SafeCallback(Dropdown.Changed, Dropdown.Value);
 		end;
 
-		DropdownTrigger.MouseButton1Click:Connect(function()
+		Library:GiveSignal(DropdownTrigger.MouseButton1Click:Connect(function()
 			if IsOpen then Dropdown:CloseDropdown(); else Dropdown:OpenDropdown(); end;
-		end);
+		end));
 
 		Library:GiveSignal(InputService.InputBegan:Connect(function(Input)
 			if IsPrimaryInput(Input) and IsOpen then
@@ -3613,8 +3675,8 @@ do
 			Groupbox:Resize();
 		end;
 
-		Layout:GetPropertyChangedSignal('AbsoluteContentSize'):Connect(function() Depbox:Resize(); end);
-		Holder:GetPropertyChangedSignal('Visible'):Connect(function() Depbox:Resize(); end);
+		Library:GiveSignal(Layout:GetPropertyChangedSignal('AbsoluteContentSize'):Connect(function() Depbox:Resize(); end));
+		Library:GiveSignal(Holder:GetPropertyChangedSignal('Visible'):Connect(function() Depbox:Resize(); end));
 
 		function Depbox:Update()
 			for _, Dependency in next, Depbox.Dependencies do
@@ -4021,9 +4083,9 @@ function Library:CreateWindow(...)
 		MapNameLabel.Text = 'Rivals';
 		GuardingText = false;
 	end;
-	MapNameLabel:GetPropertyChangedSignal('Text'):Connect(function()
+	Library:GiveSignal(MapNameLabel:GetPropertyChangedSignal('Text'):Connect(function()
 		if not GuardingText and MapNameLabel.Text ~= 'Rivals' then ApplyLabelText(); end;
-	end);
+	end));
 	function Window:SetGameName() Library.GameName = 'Rivals'; ApplyLabelText(); end;
 	function Library:RefreshGameName() Library.GameName = 'Rivals'; if MapNameLabel and MapNameLabel.Parent then Window:SetGameName(); end; end;
 	Window:SetGameName();
@@ -4044,9 +4106,9 @@ function Library:CreateWindow(...)
 	Library:AddToRegistry(TabArea, { ScrollBarImageColor3 = 'OutlineColor'; });
 
 	local TabListLayout = Library:Create('UIListLayout', { Padding = UDim.new(0, Config.TabPadding); FillDirection = Enum.FillDirection.Horizontal; SortOrder = Enum.SortOrder.LayoutOrder; Parent = TabArea; });
-	TabListLayout:GetPropertyChangedSignal('AbsoluteContentSize'):Connect(function()
+	Library:GiveSignal(TabListLayout:GetPropertyChangedSignal('AbsoluteContentSize'):Connect(function()
 		TabArea.CanvasSize = UDim2.fromOffset(TabListLayout.AbsoluteContentSize.X, 0);
-	end);
+	end));
 
 	local TabContainer = Library:Create('Frame', { BackgroundColor3 = Library.MainColor; BorderColor3 = Library.OutlineColor; Position = UDim2.new(0, 8, 0, 34); Size = UDim2.new(1, -16, 1, -42); ZIndex = 3; Parent = MainSectionInner; });
 	Library:ApplyCorner(TabContainer, 4);
@@ -4096,9 +4158,9 @@ function Library:CreateWindow(...)
 			});
 			Library:AddToRegistry(side, { ScrollBarImageColor3 = 'OutlineColor'; });
 			local layout = Library:Create('UIListLayout', { Padding = UDim.new(0, 8); FillDirection = Enum.FillDirection.Vertical; SortOrder = Enum.SortOrder.LayoutOrder; HorizontalAlignment = Enum.HorizontalAlignment.Center; Parent = side; });
-			layout:GetPropertyChangedSignal('AbsoluteContentSize'):Connect(function()
+			Library:GiveSignal(layout:GetPropertyChangedSignal('AbsoluteContentSize'):Connect(function()
 				side.CanvasSize = UDim2.fromOffset(0, layout.AbsoluteContentSize.Y);
-			end);
+			end));
 			return side;
 		end;
 
@@ -4148,15 +4210,21 @@ function Library:CreateWindow(...)
 			local Container = Library:Create('Frame', { BackgroundTransparency = 1; Position = UDim2.new(0, 6, 0, 22); Size = UDim2.new(1, -12, 1, -22); ZIndex = 2; Parent = BoxInner; });
 			Library:Create('UIListLayout', { FillDirection = Enum.FillDirection.Vertical; SortOrder = Enum.SortOrder.LayoutOrder; Parent = Container; });
 
+			local resizeScheduled = false;
 			function Groupbox:Resize()
 				if Library.BatchDepth > 0 then Library.PendingResizeNotify = true; return; end;
-				local Size = 0;
-				for _, Element in next, Groupbox.Container:GetChildren() do
-					if not Element:IsA('UIListLayout') and Element.Visible then
-						Size += Element.Size.Y.Offset;
+				if resizeScheduled then return; end;
+				resizeScheduled = true;
+				task.defer(function()
+					resizeScheduled = false;
+					local Size = 0;
+					for _, Element in next, Groupbox.Container:GetChildren() do
+						if not Element:IsA('UIListLayout') and Element.Visible then
+							Size += Element.Size.Y.Offset;
+						end;
 					end;
-				end;
-				BoxOuter.Size = UDim2.new(1, 0, 0, 24 + Size + 4);
+					BoxOuter.Size = UDim2.new(1, 0, 0, 24 + Size + 4);
+				end);
 			end;
 
 			Groupbox.Container = Container;
@@ -4187,7 +4255,9 @@ function Library:CreateWindow(...)
 			local TabboxButtons = Library:Create('Frame', { BackgroundTransparency = 1; Position = UDim2.new(0, 0, 0, 2); Size = UDim2.new(1, 0, 0, 18); ZIndex = 5; Parent = BoxInner; });
 			Library:Create('UIListLayout', { FillDirection = Enum.FillDirection.Horizontal; HorizontalAlignment = Enum.HorizontalAlignment.Left; SortOrder = Enum.SortOrder.LayoutOrder; Parent = TabboxButtons; });
 
+			local subTabCount = 0;
 			function Tabbox:AddTab(SubName)
+				subTabCount += 1;
 				local SubTab = {};
 				local Button = Library:Create('Frame', { BackgroundColor3 = Library.MainColor; BorderColor3 = Color3.new(0, 0, 0); Size = UDim2.new(0.5, 0, 1, 0); ZIndex = 6; Parent = TabboxButtons; });
 				Library:AddToRegistry(Button, { BackgroundColor3 = 'MainColor'; });
@@ -4216,8 +4286,7 @@ function Library:CreateWindow(...)
 				end;
 
 				function SubTab:Resize()
-					local TabCount = 0;
-					for _, _ in next, Tabbox.Tabs do TabCount += 1; end;
+					local TabCount = subTabCount;
 					for _, Btn in next, TabboxButtons:GetChildren() do
 						if not Btn:IsA('UIListLayout') then Btn.Size = UDim2.new(1 / TabCount, 0, 1, 0); end;
 					end;
@@ -4229,11 +4298,11 @@ function Library:CreateWindow(...)
 					BoxOuter.Size = UDim2.new(1, 0, 0, 24 + Size + 4);
 				end;
 
-				Button.InputBegan:Connect(function(Input)
+				Library:GiveSignal(Button.InputBegan:Connect(function(Input)
 					if IsPrimaryInput(Input) and not Library:MouseIsOverOpenedFrame() then
 						SubTab:Show();
 					end;
-				end);
+				end));
 
 				SubTab.Container = Container;
 				Tabbox.Tabs[SubName] = SubTab;
@@ -4241,7 +4310,7 @@ function Library:CreateWindow(...)
 				SubTab:AddBlank(3);
 				SubTab:Resize();
 
-				if #TabboxButtons:GetChildren() == 2 then SubTab:Show(); end;
+				if subTabCount == 1 then SubTab:Show(); end;
 				return SubTab;
 			end;
 
@@ -4252,9 +4321,9 @@ function Library:CreateWindow(...)
 		function Tab:AddLeftTabbox(Name) return Tab:AddTabbox({ Name = Name, Side = 1; }); end;
 		function Tab:AddRightTabbox(Name) return Tab:AddTabbox({ Name = Name, Side = 2; }); end;
 
-		TabButton.InputBegan:Connect(function(Input)
+		Library:GiveSignal(TabButton.InputBegan:Connect(function(Input)
 			if IsPrimaryInput(Input) then Tab:ShowTab(); end;
-		end);
+		end));
 
 		local TabCount = 0;
 		for _, _ in next, Window.Tabs do TabCount += 1; end;
@@ -4456,20 +4525,17 @@ function SaveManager:Load(name)
 			end;
 		end;
 
-		for _ = 1, 2 do
-			if type(data.options) == 'table' then
-				for idx, entry in next, data.options do
-					local opt = Options[idx];
-					if opt and type(entry) == 'table' and opt.SetValue then
-						if entry.type == 'Dropdown' then
-							pcall(opt.SetValue, opt, entry.value);
-						elseif entry.type == 'MultiDropdown' then
-							pcall(opt.SetValue, opt, entry.values or {});
-						end;
+		if type(data.options) == 'table' then
+			for idx, entry in next, data.options do
+				local opt = Options[idx];
+				if opt and type(entry) == 'table' and opt.SetValue then
+					if entry.type == 'Dropdown' then
+						pcall(opt.SetValue, opt, entry.value);
+					elseif entry.type == 'MultiDropdown' then
+						pcall(opt.SetValue, opt, entry.values or {});
 					end;
 				end;
 			end;
-			RunService.Heartbeat:Wait();
 		end;
 
 		Library:EndBatch();
@@ -4522,8 +4588,12 @@ end;
 
 Library.ThemeManager = ThemeManager;
 
+local lastPlayerSig = '';
 local function OnPlayerChange()
 	local PlayerList = GetPlayersString();
+	local sig = table.concat(PlayerList, '\0');
+	if sig == lastPlayerSig then return; end;
+	lastPlayerSig = sig;
 	for _, Value in next, Options do
 		if (Value.Type == 'Dropdown' or Value.Type == 'MultiDropdown') and Value.SpecialType == 'Player' then
 			Value:SetValues(PlayerList);
