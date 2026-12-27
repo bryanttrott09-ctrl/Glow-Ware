@@ -70,9 +70,26 @@ local function base64Decode(input)
 	return table.concat(out)
 end
 
+local function httpGet(url)
+	if type(game.HttpGet) == 'function' then
+		return game:HttpGet(url)
+	end
+	if type(request) == 'function' then
+		local res = request({ Url = url, Method = 'GET' })
+		if res and res.Success then
+			return res.Body
+		end
+	end
+	return nil, 'HTTP GET not supported'
+end
+
 local SaveManager = {} do
 	SaveManager.Folder = 'LinoriaLibSettings'
 	SaveManager.Ignore = {}
+	SaveManager.CommunityURL = 'https://raw.githubusercontent.com/bryanttrott09-ctrl/Glow-Ware/main/configs.json'
+	SaveManager.CommunityConfigs = {}
+	SaveManager.LastCommunityRaw = nil
+
 	SaveManager.Parser = {
 		Toggle = {
 			Save = function(idx, object)
@@ -147,6 +164,10 @@ local SaveManager = {} do
 		self:BuildFolderTree()
 	end
 
+	function SaveManager:SetCommunityURL(url)
+		self.CommunityURL = url
+	end
+
 	function SaveManager:CollectData()
 		local data = {
 			objects = {}
@@ -178,6 +199,38 @@ local SaveManager = {} do
 		end
 
 		return data
+	end
+
+	function SaveManager:DecodeConfigString(raw)
+		if type(raw) ~= 'string' then
+			return nil, 'config string must be text'
+		end
+
+		local trimmed = raw:match('^%s*(.-)%s*$')
+		if trimmed == '' then
+			return nil, 'empty config string'
+		end
+
+		local jsonText
+		if trimmed:sub(1, 5) == 'CFG1:' then
+			local decodedB64, b64Err = base64Decode(trimmed:sub(6))
+			if not decodedB64 then
+				return nil, 'base64 error: ' .. b64Err
+			end
+			jsonText = decodedB64
+		elseif trimmed:sub(1, 1) == '{' then
+			jsonText = trimmed
+		else
+			local decodedB64 = base64Decode(trimmed)
+			jsonText = decodedB64 or trimmed
+		end
+
+		local ok, decoded = pcall(httpService.JSONDecode, httpService, jsonText)
+		if not ok or type(decoded) ~= 'table' then
+			return nil, 'failed to decode config JSON'
+		end
+
+		return decoded
 	end
 
 	function SaveManager:ApplyTable(data)
@@ -221,35 +274,108 @@ local SaveManager = {} do
 	end
 
 	function SaveManager:ImportString(raw)
-		if type(raw) ~= 'string' then
-			return false, 'config string must be text'
+		local decoded, err = self:DecodeConfigString(raw)
+		if not decoded then
+			return false, err
 		end
-
-		local trimmed = raw:match('^%s*(.-)%s*$')
-		if trimmed == '' then
-			return false, 'empty config string'
-		end
-
-		local jsonText
-		if trimmed:sub(1, 5) == 'CFG1:' then
-			local decodedB64, b64Err = base64Decode(trimmed:sub(6))
-			if not decodedB64 then
-				return false, 'base64 error: ' .. b64Err
-			end
-			jsonText = decodedB64
-		elseif trimmed:sub(1, 1) == '{' then
-			jsonText = trimmed
-		else
-			local decodedB64 = base64Decode(trimmed)
-			jsonText = decodedB64 or trimmed
-		end
-
-		local ok, decoded = pcall(httpService.JSONDecode, httpService, jsonText)
-		if not ok or type(decoded) ~= 'table' then
-			return false, 'failed to decode config JSON'
-		end
-
 		return self:ApplyTable(decoded)
+	end
+
+	function SaveManager:FetchCommunityConfigs(url)
+		local targetUrl = url or self.CommunityURL
+		if not targetUrl or targetUrl == '' then
+			return {}, 'no community URL set'
+		end
+
+		local ok, bodyOrErr = pcall(httpGet, targetUrl)
+		if not ok or type(bodyOrErr) ~= 'string' then
+			return {}, tostring(bodyOrErr)
+		end
+
+		local decodedOk, decoded = pcall(httpService.JSONDecode, httpService, bodyOrErr)
+		if not decodedOk or type(decoded) ~= 'table' then
+			return {}, 'invalid community JSON'
+		end
+
+		local entries = type(decoded.configs) == 'table' and decoded.configs or decoded
+		local list = {}
+		local names = {}
+
+		for _, item in ipairs(entries) do
+			if type(item) == 'table' and type(item.name) == 'string' and item.name ~= '' then
+				local label = (type(item.author) == 'string' and item.author ~= '')
+					and string.format('%s (%s)', item.name, item.author)
+					or item.name
+				list[label] = item
+				table.insert(names, label)
+			end
+		end
+
+		self.CommunityConfigs = list
+		return names
+	end
+
+	function SaveManager:LoadCommunityConfig(label)
+		local entry = self.CommunityConfigs and self.CommunityConfigs[label]
+		if not entry then
+			return false, 'community config not found'
+		end
+
+		local rawConfig = entry.config or entry.data
+		if (not rawConfig or rawConfig == '') and type(entry.url) == 'string' and entry.url ~= '' then
+			local ok, bodyOrErr = pcall(httpGet, entry.url)
+			if not ok or type(bodyOrErr) ~= 'string' then
+				return false, 'failed to fetch config: ' .. tostring(bodyOrErr)
+			end
+			rawConfig = bodyOrErr
+		end
+
+		if type(rawConfig) ~= 'string' or rawConfig == '' then
+			return false, 'empty community config'
+		end
+
+		local decoded, decodeErr = self:DecodeConfigString(rawConfig)
+		if not decoded then
+			return false, decodeErr
+		end
+
+		self.LastCommunityRaw = rawConfig
+		return self:ApplyTable(decoded)
+	end
+
+	function SaveManager:SaveCommunityConfigLocally(label, customName)
+		local entry = self.CommunityConfigs and self.CommunityConfigs[label]
+		if not entry then
+			return false, 'community config not found'
+		end
+
+		local rawConfig = self.LastCommunityRaw or entry.config or entry.data
+		if (not rawConfig or rawConfig == '') and type(entry.url) == 'string' and entry.url ~= '' then
+			local ok, bodyOrErr = pcall(httpGet, entry.url)
+			if not ok or type(bodyOrErr) ~= 'string' then
+				return false, 'failed to fetch config: ' .. tostring(bodyOrErr)
+			end
+			rawConfig = bodyOrErr
+		end
+
+		local decoded, decodeErr = self:DecodeConfigString(rawConfig)
+		if not decoded then
+			return false, decodeErr
+		end
+
+		local safeName = (customName and customName:gsub(' ', '') ~= '' and customName)
+			or label:gsub('[^%w%s%-_]', ''):match('^%s*(.-)%s*$')
+		if not safeName or safeName == '' then
+			return false, 'invalid local config name'
+		end
+
+		local okJson, encoded = pcall(httpService.JSONEncode, httpService, decoded)
+		if not okJson then
+			return false, 'failed to encode config JSON'
+		end
+
+		writefile(self.Folder .. '/settings/' .. safeName .. '.json', encoded)
+		return true, safeName
 	end
 
 	function SaveManager:Save(name)
@@ -718,10 +844,65 @@ local SaveManager = {} do
 			end
 		end)
 
+		section:AddDivider()
+		section:AddLabel('Community configs')
+
+		section:AddDropdown('SaveManager_CommunityList', {
+			Text = 'Community config',
+			Values = {},
+			AllowNull = true,
+		})
+
+		section:AddButton('Load community', function()
+			local selected = Options.SaveManager_CommunityList and Options.SaveManager_CommunityList.Value
+			if not selected then
+				return self.Library:Notify('No community config selected', 2.5)
+			end
+
+			local ok, err = self:LoadCommunityConfig(selected)
+			if not ok then
+				return self.Library:Notify('Community load failed: ' .. tostring(err), 3)
+			end
+
+			self.Library:Notify('Loaded community config: ' .. tostring(selected), 3)
+		end):AddButton('Refresh community', function()
+			local names, err = self:FetchCommunityConfigs()
+			if err then
+				return self.Library:Notify('Refresh failed: ' .. tostring(err), 3)
+			end
+			Options.SaveManager_CommunityList:SetValues(names)
+			Options.SaveManager_CommunityList:SetValue(nil)
+			self.Library:Notify(string.format('Loaded %d community configs', #names), 2.5)
+		end)
+
+		section:AddButton('Save community to local', function()
+			local selected = Options.SaveManager_CommunityList and Options.SaveManager_CommunityList.Value
+			if not selected then
+				return self.Library:Notify('No community config selected', 2.5)
+			end
+
+			local customName = Options.SaveManager_ConfigName and Options.SaveManager_ConfigName.Value or nil
+			local ok, savedNameOrErr = self:SaveCommunityConfigLocally(selected, customName)
+			if not ok then
+				return self.Library:Notify('Save failed: ' .. tostring(savedNameOrErr), 3)
+			end
+
+			Options.SaveManager_ConfigList:SetValues(self:RefreshConfigList())
+			self.Library:Notify(string.format('Saved %q to local configs', savedNameOrErr), 3)
+		end)
+
+		task.spawn(function()
+			local names = self:FetchCommunityConfigs()
+			if #names > 0 and Options.SaveManager_CommunityList then
+				Options.SaveManager_CommunityList:SetValues(names)
+			end
+		end)
+
 		SaveManager:SetIgnoreIndexes({
 			'SaveManager_ConfigList',
 			'SaveManager_ConfigName',
 			'SaveManager_ConfigString',
+			'SaveManager_CommunityList',
 		})
 	end
 
