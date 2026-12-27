@@ -107,8 +107,8 @@ local function GetTweenInfo(Time, Style, Direction)
 	return info;
 end;
 
-local BackdropOpenInfo = TweenInfo.new(0.20, Enum.EasingStyle.Quint, Enum.EasingDirection.Out);
-local BackdropCloseInfo = TweenInfo.new(0.14, Enum.EasingStyle.Quad, Enum.EasingDirection.In);
+local BackdropOpenInfo = TweenInfo.new(0.16, Enum.EasingStyle.Quad, Enum.EasingDirection.Out);
+local BackdropCloseInfo = TweenInfo.new(0.10, Enum.EasingStyle.Quad, Enum.EasingDirection.In);
 
 local function Tween(InstanceObj, Time, Goals, Style, Direction, InstantDuringLoad)
 	if not InstanceObj or not InstanceObj.Parent then return nil; end;
@@ -151,10 +151,11 @@ end;
 
 local RainbowStep = 0;
 local Hue = 0;
-local RAINBOW_INTERVAL = 1 / 30;
+local RAINBOW_INTERVAL = 1 / 20;
 
 table.insert(Library.Signals, RenderStepped:Connect(function(Delta)
-	RainbowStep += Delta;
+	if not Library.MenuOpen then return; end;
+	RainbowStep += math.min(Delta, 0.1);
 	if RainbowStep >= RAINBOW_INTERVAL then
 		RainbowStep = 0;
 		Hue = (Hue + (1 / 200)) % 1;
@@ -680,6 +681,7 @@ CursorGui.ResetOnSpawn = false;
 CursorGui.IgnoreGuiInset = true;
 CursorGui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling;
 CursorGui.DisplayOrder = 1000000;
+CursorGui.Enabled = false;
 CursorGui.Parent = CoreGui;
 
 local CursorScale = Instance.new('UIScale');
@@ -774,6 +776,7 @@ end;
 Library:GiveSignal(InputService:GetPropertyChangedSignal('MouseIconEnabled'):Connect(forceSystemCursorHidden));
 
 local function setCursorVisible(visible)
+	CursorGui.Enabled = visible;
 	CursorHalo.Visible = visible;
 	CursorOutline.Visible = visible;
 	CursorArrow.Visible = visible;
@@ -798,9 +801,10 @@ end;
 local function hideCustomCursor()
 	if cursorBound then
 		cursorBound = false;
-		RunService:UnbindFromRenderStep(CURSOR_BIND_NAME);
+		pcall(RunService.UnbindFromRenderStep, RunService, CURSOR_BIND_NAME);
 	end;
 	if not cursorShowing then
+		CursorGui.Enabled = false;
 		if InputService.MouseIconEnabled ~= previousIconEnabled then
 			InputService.MouseIconEnabled = previousIconEnabled;
 		end;
@@ -994,7 +998,7 @@ local SnowLayer = Library:Create('Frame', {
 	Size = UDim2.fromScale(1, 1);
 	Position = UDim2.fromScale(0, 0);
 	ZIndex = 0;
-	ClipsDescendants = true;
+	ClipsDescendants = false;
 	Visible = false;
 	Parent = ScreenGui;
 });
@@ -1039,12 +1043,12 @@ end;
 
 function Library:SetBackdropEnabled(Enabled)
 	Library.BackdropEnabled = not not Enabled;
-	RefreshBackdropVisibility(0.14);
+	RefreshBackdropVisibility(0.10);
 end;
 
 function Library:SetBackdropTransparency(Value)
 	Library.BackdropTransparency = math.clamp(tonumber(Value) or 0.40, 0, 0.95);
-	RefreshBackdropVisibility(0.14);
+	RefreshBackdropVisibility(0.10);
 end;
 
 local function CreateSnowflake(RandomY)
@@ -1107,18 +1111,25 @@ BindCameraViewport();
 RebuildSnowflakes(Library.SnowDensity);
 
 local SnowElapsed = 0;
+local SnowAccumulator = 0;
+local SNOW_STEP = 1 / 45;
 Library:GiveSignal(RenderStepped:Connect(function(Delta)
-	if not SnowLayer.Visible then return; end;
+	if not SnowLayer.Visible or not Library.MenuOpen then return; end;
 	local particles = Library.SnowParticles;
 	local count = #particles;
 	if count == 0 then return; end;
-	SnowElapsed += Delta;
+	local clampedDt = math.min(Delta, 0.05);
+	SnowAccumulator += clampedDt;
+	if SnowAccumulator < SNOW_STEP then return; end;
+	local stepDt = SnowAccumulator;
+	SnowAccumulator = 0;
+	SnowElapsed += stepDt;
 	local maxX = math.max(1, math.floor(ViewportSize.X));
 	local maxY = ViewportSize.Y + 18;
 
 	for i = 1, count do
 		local Flake = particles[i];
-		Flake.Y += Flake.SpeedY * Delta;
+		Flake.Y += Flake.SpeedY * stepDt;
 		local CurrentX = Flake.X + math.sin(SnowElapsed * Flake.DriftFreq + Flake.Phase) * Flake.DriftAmp;
 		if Flake.Y > maxY then
 			Flake.Y = math.random(-36, -6);
@@ -4338,12 +4349,8 @@ function Library:CreateWindow(...)
 	local ToggleToken = 0;
 	local ActiveCloseConn = nil;
 
-	local OpenScaleInfo = TweenInfo.new(0.18, Enum.EasingStyle.Quint, Enum.EasingDirection.Out);
-	local CloseScaleInfo = TweenInfo.new(0.12, Enum.EasingStyle.Quad, Enum.EasingDirection.In);
-
 	function Library:Toggle()
 		ToggleToken += 1;
-		local Token = ToggleToken;
 		Toggled = not Toggled;
 		ModalElement.Modal = Toggled;
 
@@ -4354,26 +4361,18 @@ function Library:CreateWindow(...)
 			Library.OpenedFrames[Frame] = nil;
 		end;
 
-		local FadeTime = math.clamp(tonumber(Config.MenuFadeTime) or 0.16, 0.08, 0.24);
+		local FadeTime = math.clamp(tonumber(Config.MenuFadeTime) or 0.10, 0, 0.16);
 		Library:SetMenuOpenState(Toggled, FadeTime);
 
 		if Toggled then
-			WindowScale.Scale = 0.94;
+			WindowScale.Scale = 0.985;
 			Outer.Visible = true;
 			showCustomCursor();
-			Tween(WindowScale, OpenScaleInfo.Time, { Scale = 1; }, OpenScaleInfo.EasingStyle, OpenScaleInfo.EasingDirection, false);
+			Tween(WindowScale, 0.10, { Scale = 1; }, Enum.EasingStyle.Quad, Enum.EasingDirection.Out, false);
 		else
 			hideCustomCursor();
-			local t = Tween(WindowScale, CloseScaleInfo.Time, { Scale = 0.95; }, CloseScaleInfo.EasingStyle, CloseScaleInfo.EasingDirection, false);
-			if t then
-				ActiveCloseConn = t.Completed:Connect(function(state)
-					ActiveCloseConn = nil;
-					if state == Enum.PlaybackState.Completed and ToggleToken == Token and not Toggled then
-						Outer.Visible = false;
-						WindowScale.Scale = 1;
-					end;
-				end);
-			end;
+			Outer.Visible = false;
+			WindowScale.Scale = 1;
 		end;
 	end;
 
