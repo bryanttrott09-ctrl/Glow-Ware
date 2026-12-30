@@ -1,86 +1,124 @@
 local httpService = game:GetService('HttpService')
 
 local B64_CHARS = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/'
-local B64_LOOKUP = {}
+local B64_ENCODE_MAP = {}
+local B64_DECODE_MAP = {}
+
 for i = 1, #B64_CHARS do
-	B64_LOOKUP[B64_CHARS:sub(i, i)] = i - 1
+	local ch = B64_CHARS:sub(i, i)
+	B64_ENCODE_MAP[i - 1] = ch
+	B64_DECODE_MAP[ch] = i - 1
 end
 
 local function base64Encode(input)
-	local out = {}
 	local len = #input
+	if len == 0 then return '' end
+
+	local out = table.create(math.ceil(len / 3) * 4)
+	local nOut = 0
+	local byte = string.byte
+	local floor = math.floor
+
 	for i = 1, len, 3 do
-		local b1 = input:byte(i)
-		local b2 = (i + 1 <= len) and input:byte(i + 1) or 0
-		local b3 = (i + 2 <= len) and input:byte(i + 2) or 0
+		local b1 = byte(input, i)
+		local b2 = (i + 1 <= len) and byte(input, i + 1) or 0
+		local b3 = (i + 2 <= len) and byte(input, i + 2) or 0
 
 		local n = b1 * 65536 + b2 * 256 + b3
-		local c1 = math.floor(n / 262144) % 64 + 1
-		local c2 = math.floor(n / 4096) % 64 + 1
-		local c3 = math.floor(n / 64) % 64 + 1
-		local c4 = n % 64 + 1
+		local c1 = floor(n / 262144) % 64
+		local c2 = floor(n / 4096) % 64
+		local c3 = floor(n / 64) % 64
+		local c4 = n % 64
 
-		out[#out + 1] = B64_CHARS:sub(c1, c1)
-		out[#out + 1] = B64_CHARS:sub(c2, c2)
-		out[#out + 1] = (i + 1 <= len) and B64_CHARS:sub(c3, c3) or '='
-		out[#out + 1] = (i + 2 <= len) and B64_CHARS:sub(c4, c4) or '='
+		nOut += 1; out[nOut] = B64_ENCODE_MAP[c1]
+		nOut += 1; out[nOut] = B64_ENCODE_MAP[c2]
+		nOut += 1; out[nOut] = (i + 1 <= len) and B64_ENCODE_MAP[c3] or '='
+		nOut += 1; out[nOut] = (i + 2 <= len) and B64_ENCODE_MAP[c4] or '='
 	end
+
 	return table.concat(out)
 end
 
 local function base64Decode(input)
 	local cleaned = input:gsub('[^A-Za-z0-9+/=]', '')
-	if #cleaned == 0 or (#cleaned % 4) ~= 0 then
+	local len = #cleaned
+	if len == 0 or (len % 4) ~= 0 then
 		return nil, 'invalid base64 length'
 	end
 
-	local out = {}
-	for i = 1, #cleaned, 4 do
-		local s1 = cleaned:sub(i, i)
-		local s2 = cleaned:sub(i + 1, i + 1)
-		local s3 = cleaned:sub(i + 2, i + 2)
-		local s4 = cleaned:sub(i + 3, i + 3)
+	local out = table.create(len)
+	local nOut = 0
+	local sub = string.sub
+	local char = string.char
+	local floor = math.floor
 
-		local v1 = B64_LOOKUP[s1]
-		local v2 = B64_LOOKUP[s2]
+	for i = 1, len, 4 do
+		local s1 = sub(cleaned, i, i)
+		local s2 = sub(cleaned, i + 1, i + 1)
+		local s3 = sub(cleaned, i + 2, i + 2)
+		local s4 = sub(cleaned, i + 3, i + 3)
+
+		local v1 = B64_DECODE_MAP[s1]
+		local v2 = B64_DECODE_MAP[s2]
 		if not v1 or not v2 then
 			return nil, 'invalid base64 character'
 		end
 
-		local v3 = (s3 == '=') and 0 or B64_LOOKUP[s3]
-		local v4 = (s4 == '=') and 0 or B64_LOOKUP[s4]
+		local v3 = (s3 == '=') and 0 or B64_DECODE_MAP[s3]
+		local v4 = (s4 == '=') and 0 or B64_DECODE_MAP[s4]
 		if (s3 ~= '=' and not v3) or (s4 ~= '=' and not v4) then
 			return nil, 'invalid base64 padding'
 		end
 
 		local n = v1 * 262144 + v2 * 4096 + v3 * 64 + v4
-		local b1 = math.floor(n / 65536) % 256
-		local b2 = math.floor(n / 256) % 256
+		local b1 = floor(n / 65536) % 256
+		local b2 = floor(n / 256) % 256
 		local b3 = n % 256
 
-		out[#out + 1] = string.char(b1)
-		if s3 ~= '=' then
-			out[#out + 1] = string.char(b2)
-		end
-		if s4 ~= '=' then
-			out[#out + 1] = string.char(b3)
-		end
+		nOut += 1; out[nOut] = char(b1)
+		if s3 ~= '=' then nOut += 1; out[nOut] = char(b2) end
+		if s4 ~= '=' then nOut += 1; out[nOut] = char(b3) end
 	end
 
 	return table.concat(out)
 end
 
+local function valuesEqual(a, b)
+	if a == b then return true end
+	if type(a) == 'table' and type(b) == 'table' then
+		for k, v in pairs(a) do
+			if not valuesEqual(v, b[k]) then return false end
+		end
+		for k in pairs(b) do
+			if a[k] == nil then return false end
+		end
+		return true
+	end
+	return false
+end
+
+local function safeCall(fn, ...)
+	if type(fn) ~= 'function' then return false end
+	local ok = pcall(fn, ...)
+	return ok
+end
+
 local SaveManager = {} do
 	SaveManager.Folder = 'LinoriaLibSettings'
 	SaveManager.Ignore = {}
+	SaveManager.ApplyBatchSize = 24 -- Tune lower (e.g. 12) if a game has heavy SetValue callbacks
+	SaveManager._applyingToken = 0
+	SaveManager._configCache = {}
+
 	SaveManager.Parser = {
 		Toggle = {
 			Save = function(idx, object)
 				return { type = 'Toggle', idx = idx, value = object.Value }
 			end,
 			Load = function(idx, data)
-				if Toggles[idx] then
-					Toggles[idx]:SetValue(data.value)
+				local obj = Toggles and Toggles[idx]
+				if obj and obj.Value ~= data.value then
+					obj:SetValue(data.value)
 				end
 			end,
 		},
@@ -89,28 +127,39 @@ local SaveManager = {} do
 				return { type = 'Slider', idx = idx, value = tostring(object.Value) }
 			end,
 			Load = function(idx, data)
-				if Options[idx] then
-					Options[idx]:SetValue(data.value)
+				local obj = Options and Options[idx]
+				if obj and tostring(obj.Value) ~= tostring(data.value) then
+					obj:SetValue(data.value)
 				end
 			end,
 		},
 		Dropdown = {
 			Save = function(idx, object)
-				return { type = 'Dropdown', idx = idx, value = object.Value, mutli = object.Multi }
+				return { type = 'Dropdown', idx = idx, value = object.Value, multi = object.Multi }
 			end,
 			Load = function(idx, data)
-				if Options[idx] then
-					Options[idx]:SetValue(data.value)
+				local obj = Options and Options[idx]
+				if obj and not valuesEqual(obj.Value, data.value) then
+					obj:SetValue(data.value)
 				end
 			end,
 		},
 		ColorPicker = {
 			Save = function(idx, object)
-				return { type = 'ColorPicker', idx = idx, value = object.Value:ToHex(), transparency = object.Transparency }
+				local hex = typeof(object.Value) == 'Color3' and object.Value:ToHex() or tostring(object.Value)
+				return { type = 'ColorPicker', idx = idx, value = hex, transparency = object.Transparency }
 			end,
 			Load = function(idx, data)
-				if Options[idx] then
-					Options[idx]:SetValueRGB(Color3.fromHex(data.value), Options[idx].HasTransparency and data.transparency or 0)
+				local obj = Options and Options[idx]
+				if not obj then return end
+				local targetTransparency = obj.HasTransparency and (data.transparency or 0) or 0
+				local currentHex = typeof(obj.Value) == 'Color3' and obj.Value:ToHex() or nil
+				if currentHex == data.value and (obj.Transparency or 0) == targetTransparency then
+					return
+				end
+				local ok, col = pcall(Color3.fromHex, data.value)
+				if ok and col then
+					obj:SetValueRGB(col, targetTransparency)
 				end
 			end,
 		},
@@ -119,8 +168,9 @@ local SaveManager = {} do
 				return { type = 'KeyPicker', idx = idx, mode = object.Mode, key = object.Value }
 			end,
 			Load = function(idx, data)
-				if Options[idx] then
-					Options[idx]:SetValue({ data.key, data.mode })
+				local obj = Options and Options[idx]
+				if obj and (obj.Mode ~= data.mode or obj.Value ~= data.key) then
+					obj:SetValue({ data.key, data.mode })
 				end
 			end,
 		},
@@ -129,8 +179,9 @@ local SaveManager = {} do
 				return { type = 'Input', idx = idx, text = object.Value }
 			end,
 			Load = function(idx, data)
-				if Options[idx] and type(data.text) == 'string' then
-					Options[idx]:SetValue(data.text)
+				local obj = Options and Options[idx]
+				if obj and type(data.text) == 'string' and obj.Value ~= data.text then
+					obj:SetValue(data.text)
 				end
 			end,
 		},
@@ -148,65 +199,142 @@ local SaveManager = {} do
 	end
 
 	function SaveManager:CollectData()
-		local data = {
-			objects = {}
-		}
+		local objects = {}
+		local n = 0
 
-		for idx, toggle in next, Toggles do
-			if self.Ignore[idx] then continue end
-			local parser = self.Parser[toggle.Type]
-			if parser then
-				table.insert(data.objects, parser.Save(idx, toggle))
-			elseif toggle.Value ~= nil then
-				table.insert(data.objects, { type = toggle.Type or 'GenericToggle', idx = idx, value = toggle.Value, _target = 'Toggle' })
-			end
-		end
-
-		for idx, option in next, Options do
-			if self.Ignore[idx] then continue end
-			local parser = self.Parser[option.Type]
-			if parser then
-				table.insert(data.objects, parser.Save(idx, option))
-			elseif option.Value ~= nil then
-				local val = option.Value
-				if typeof(val) == 'Color3' then
-					table.insert(data.objects, { type = option.Type or 'GenericColor', idx = idx, value = val:ToHex(), transparency = option.Transparency, _target = 'Color' })
-				else
-					table.insert(data.objects, { type = option.Type or 'GenericOption', idx = idx, value = val, _target = 'Option' })
+		if Toggles then
+			for idx, toggle in next, Toggles do
+				if not self.Ignore[idx] and toggle then
+					local parser = self.Parser[toggle.Type]
+					if parser then
+						n += 1; objects[n] = parser.Save(idx, toggle)
+					elseif toggle.Value ~= nil then
+						n += 1
+						objects[n] = {
+							type = toggle.Type or 'GenericToggle',
+							idx = idx,
+							value = toggle.Value,
+							_target = 'Toggle',
+						}
+					end
 				end
 			end
 		end
 
-		return data
+		if Options then
+			for idx, option in next, Options do
+				if not self.Ignore[idx] and option then
+					local parser = self.Parser[option.Type]
+					if parser then
+						n += 1; objects[n] = parser.Save(idx, option)
+					elseif option.Value ~= nil then
+						local val = option.Value
+						if typeof(val) == 'Color3' then
+							n += 1
+							objects[n] = {
+								type = option.Type or 'GenericColor',
+								idx = idx,
+								value = val:ToHex(),
+								transparency = option.Transparency,
+								_target = 'Color',
+							}
+						else
+							n += 1
+							objects[n] = {
+								type = option.Type or 'GenericOption',
+								idx = idx,
+								value = val,
+								_target = 'Option',
+							}
+						end
+					end
+				end
+			end
+		end
+
+		return { objects = objects }
 	end
 
-	function SaveManager:ApplyTable(data)
+	local function applySingleEntry(self, entry)
+		if type(entry) ~= 'table' or not entry.idx then return end
+		if self.Ignore[entry.idx] then return end
+
+		local parser = self.Parser[entry.type]
+		if parser and parser.Load then
+			pcall(parser.Load, entry.idx, entry)
+			return
+		end
+
+		if entry._target == 'Toggle' then
+			local t = Toggles and Toggles[entry.idx]
+			if t and t.SetValue and t.Value ~= entry.value then
+				pcall(t.SetValue, t, entry.value)
+			end
+		elseif entry._target == 'Color' then
+			local o = Options and Options[entry.idx]
+			if o and o.SetValueRGB then
+				local ok, col = pcall(Color3.fromHex, entry.value)
+				if ok and col then
+					pcall(o.SetValueRGB, o, col, o.HasTransparency and (entry.transparency or 0) or 0)
+				end
+			end
+		else
+			local o = Options and Options[entry.idx]
+			if o and o.SetValue and not valuesEqual(o.Value, entry.value) then
+				pcall(o.SetValue, o, entry.value)
+			elseif Toggles and Toggles[entry.idx] and Toggles[entry.idx].SetValue then
+				local t = Toggles[entry.idx]
+				if t.Value ~= entry.value then
+					pcall(t.SetValue, t, entry.value)
+				end
+			end
+		end
+	end
+
+	-- Applies entries in small frame-paced batches so UI/FPS stays smooth.
+	-- Pass immediate=true only if a caller explicitly needs synchronous completion.
+	function SaveManager:ApplyTable(data, onComplete, immediate)
 		if type(data) ~= 'table' or type(data.objects) ~= 'table' then
+			if onComplete then onComplete(false, 'invalid config format') end
 			return false, 'invalid config format'
 		end
 
-		for _, entry in next, data.objects do
-			if type(entry) ~= 'table' or not entry.idx then continue end
+		self._applyingToken += 1
+		local token = self._applyingToken
+		local entries = data.objects
+		local total = #entries
+		local batchSize = math.max(1, tonumber(self.ApplyBatchSize) or 24)
 
-			local parser = self.Parser[entry.type]
-			if parser and parser.Load then
-				task.spawn(function()
-					pcall(parser.Load, entry.idx, entry)
-				end)
-			else
-				task.spawn(function()
-					if entry._target == 'Toggle' and Toggles[entry.idx] and Toggles[entry.idx].SetValue then
-						pcall(Toggles[entry.idx].SetValue, Toggles[entry.idx], entry.value)
-					elseif entry._target == 'Color' and Options[entry.idx] and Options[entry.idx].SetValueRGB then
-						pcall(Options[entry.idx].SetValueRGB, Options[entry.idx], Color3.fromHex(entry.value), entry.transparency or 0)
-					elseif Options[entry.idx] and Options[entry.idx].SetValue then
-						pcall(Options[entry.idx].SetValue, Options[entry.idx], entry.value)
-					elseif Toggles[entry.idx] and Toggles[entry.idx].SetValue then
-						pcall(Toggles[entry.idx].SetValue, Toggles[entry.idx], entry.value)
-					end
-				end)
+		if immediate or total <= batchSize then
+			for i = 1, total do
+				applySingleEntry(self, entries[i])
 			end
+			if onComplete then onComplete(true) end
+			return true
 		end
+
+		task.spawn(function()
+			local i = 1
+			while i <= total do
+				if token ~= self._applyingToken then
+					return -- Superseded by a newer config load
+				end
+
+				local limit = math.min(i + batchSize - 1, total)
+				for j = i, limit do
+					applySingleEntry(self, entries[j])
+				end
+				i = limit + 1
+
+				if i <= total then
+					task.wait() -- Yield 1 frame between chunks
+				end
+			end
+
+			if token == self._applyingToken and onComplete then
+				onComplete(true)
+			end
+		end)
 
 		return true
 	end
@@ -220,7 +348,7 @@ local SaveManager = {} do
 		return 'CFG1:' .. base64Encode(encoded)
 	end
 
-	function SaveManager:ImportString(raw)
+	function SaveManager:ImportString(raw, onComplete)
 		if type(raw) ~= 'string' then
 			return false, 'config string must be text'
 		end
@@ -249,12 +377,15 @@ local SaveManager = {} do
 			return false, 'failed to decode config JSON'
 		end
 
-		return self:ApplyTable(decoded)
+		return self:ApplyTable(decoded, onComplete)
 	end
 
 	function SaveManager:Save(name)
 		if not name or name == '' then
 			return false, 'no config file is selected'
+		end
+		if type(writefile) ~= 'function' then
+			return false, 'writefile not supported by executor'
 		end
 
 		local fullPath = self.Folder .. '/settings/' .. name .. '.json'
@@ -265,22 +396,37 @@ local SaveManager = {} do
 			return false, 'failed to encode data'
 		end
 
-		writefile(fullPath, encoded)
+		local ok, err = pcall(writefile, fullPath, encoded)
+		if not ok then
+			return false, tostring(err)
+		end
+
+		self._configCache[name] = true
 		return true
 	end
 
-	function SaveManager:Load(name)
+	function SaveManager:Load(name, onComplete)
 		if not name or name == '' then
 			return false, 'no config file is selected'
+		end
+		if type(isfile) ~= 'function' or type(readfile) ~= 'function' then
+			return false, 'file API not supported by executor'
 		end
 
 		local file = self.Folder .. '/settings/' .. name .. '.json'
 		if not isfile(file) then return false, 'invalid file' end
 
-		local success, decoded = pcall(httpService.JSONDecode, httpService, readfile(file))
-		if not success then return false, 'decode error' end
+		local readOk, raw = pcall(readfile, file)
+		if not readOk or type(raw) ~= 'string' then
+			return false, 'read error'
+		end
 
-		return self:ApplyTable(decoded)
+		local success, decoded = pcall(httpService.JSONDecode, httpService, raw)
+		if not success or type(decoded) ~= 'table' then
+			return false, 'decode error'
+		end
+
+		return self:ApplyTable(decoded, onComplete)
 	end
 
 	function SaveManager:Delete(name)
@@ -289,7 +435,7 @@ local SaveManager = {} do
 		end
 
 		local file = self.Folder .. '/settings/' .. name .. '.json'
-		if not isfile(file) then
+		if type(isfile) ~= 'function' or not isfile(file) then
 			return false, 'invalid file'
 		end
 
@@ -302,11 +448,16 @@ local SaveManager = {} do
 			return false, tostring(err)
 		end
 
+		self._configCache[name] = nil
+
 		local autoloadPath = self.Folder .. '/settings/autoload.txt'
-		if isfile(autoloadPath) and readfile(autoloadPath) == name then
-			pcall(delfile, autoloadPath)
-			if SaveManager.AutoloadLabel then
-				SaveManager.AutoloadLabel:SetText('Current autoload config: none')
+		if isfile(autoloadPath) then
+			local okRead, autoName = pcall(readfile, autoloadPath)
+			if okRead and autoName == name then
+				pcall(delfile, autoloadPath)
+				if SaveManager.AutoloadLabel then
+					safeCall(SaveManager.AutoloadLabel.SetText, SaveManager.AutoloadLabel, 'Current autoload config: none')
+				end
 			end
 		end
 
@@ -321,42 +472,50 @@ local SaveManager = {} do
 	end
 
 	function SaveManager:BuildFolderTree()
+		if type(isfolder) ~= 'function' or type(makefolder) ~= 'function' then
+			return
+		end
+
 		local paths = {
 			self.Folder,
 			self.Folder .. '/themes',
-			self.Folder .. '/settings'
+			self.Folder .. '/settings',
 		}
 
 		for i = 1, #paths do
 			local str = paths[i]
 			if not isfolder(str) then
-				makefolder(str)
+				pcall(makefolder, str)
 			end
 		end
 	end
 
 	function SaveManager:RefreshConfigList()
-		local list = listfiles(self.Folder .. '/settings')
+		if type(listfiles) ~= 'function' then
+			return {}
+		end
+
+		local ok, list = pcall(listfiles, self.Folder .. '/settings')
+		if not ok or type(list) ~= 'table' then
+			return {}
+		end
 
 		local out = {}
+		local cache = {}
+
 		for i = 1, #list do
 			local file = list[i]
-			if file:sub(-5) == '.json' then
-				local pos = file:find('.json', 1, true)
-				local start = pos
-
-				local char = file:sub(pos, pos)
-				while char ~= '/' and char ~= '\\' and char ~= '' do
-					pos = pos - 1
-					char = file:sub(pos, pos)
-				end
-
-				if char == '/' or char == '\\' then
-					table.insert(out, file:sub(pos + 1, start - 1))
+			if type(file) == 'string' and file:sub(-5) == '.json' then
+				local name = file:match('([^/\\]+)%.json$')
+				if name and not cache[name] then
+					cache[name] = true
+					out[#out + 1] = name
 				end
 			end
 		end
 
+		table.sort(out)
+		self._configCache = cache
 		return out
 	end
 
@@ -365,41 +524,41 @@ local SaveManager = {} do
 	end
 
 	function SaveManager:LoadAutoloadConfig()
-		if isfile(self.Folder .. '/settings/autoload.txt') then
-			local name = readfile(self.Folder .. '/settings/autoload.txt')
-
-			local success, err = self:Load(name)
-			if not success and not SILENT then
-				return self.Library:Notify('Failed to load autoload config: ' .. err)
-			end
-			if not SILENT then
-				self.Library:Notify(string.format('Auto loaded config %q', name))
-			end
+		if type(isfile) ~= 'function' or not isfile(self.Folder .. '/settings/autoload.txt') then
+			return
 		end
+
+		local ok, name = pcall(readfile, self.Folder .. '/settings/autoload.txt')
+		if not ok or not name or name == '' then return end
+
+		self:Load(name, function(success, err)
+			if SILENT or not self.Library then return end
+			if not success then
+				safeCall(self.Library.Notify, self.Library, 'Failed to load autoload config: ' .. tostring(err))
+			else
+				safeCall(self.Library.Notify, self.Library, string.format('Auto loaded config %q', name))
+			end
+		end)
 	end
 
 	local function resolveLabel(buttonObj, defaultText)
 		if type(buttonObj) == 'table' then
 			if buttonObj.TextLabel then return buttonObj.TextLabel end
 			if buttonObj.Label then return buttonObj.Label end
-			if typeof(buttonObj.Instance) == 'Instance' then
-				if buttonObj.Instance:IsA('TextButton') or buttonObj.Instance:IsA('TextLabel') then
-					return buttonObj.Instance
+			local inst = buttonObj.Instance or buttonObj.Button or buttonObj.Object
+			if typeof(inst) == 'Instance' then
+				if inst:IsA('TextButton') or inst:IsA('TextLabel') then
+					return inst
 				end
-				for _, d in ipairs(buttonObj.Instance:GetDescendants()) do
-					if (d:IsA('TextButton') or d:IsA('TextLabel')) and d.Text == defaultText then
-						return d
+				for _, child in ipairs(inst:GetChildren()) do
+					if (child:IsA('TextButton') or child:IsA('TextLabel')) and child.Text == defaultText then
+						return child
 					end
 				end
 			end
 		elseif typeof(buttonObj) == 'Instance' then
 			if buttonObj:IsA('TextButton') or buttonObj:IsA('TextLabel') then
 				return buttonObj
-			end
-			for _, d in ipairs(buttonObj:GetDescendants()) do
-				if (d:IsA('TextButton') or d:IsA('TextLabel')) and d.Text == defaultText then
-					return d
-				end
 			end
 		end
 		return nil
@@ -431,7 +590,7 @@ local SaveManager = {} do
 				local myToken = token
 				setText('Are you sure?')
 
-				task.delay(timeout or 1, function()
+				task.delay(timeout or 1.25, function()
 					if armed and token == myToken then
 						reset()
 					end
@@ -455,7 +614,7 @@ local SaveManager = {} do
 		if typeof(inst) == 'Instance' and inst:IsA('GuiButton') then
 			if type(getconnections) == 'function' then
 				for _, conn in ipairs(getconnections(inst.MouseButton1Click)) do
-					conn:Disable()
+					pcall(conn.Disable, conn)
 				end
 			end
 			inst.MouseButton1Click:Connect(trigger)
@@ -465,64 +624,23 @@ local SaveManager = {} do
 	end
 
 	local function addSideBySideDeleteButton(section, overwriteBtn, onOverwriteConfirm, onDeleteConfirm)
-		local overwriteTrigger = attachConfirm(overwriteBtn, 'Overwrite config', 1, onOverwriteConfirm)
+		attachConfirm(overwriteBtn, 'Overwrite config', 1.25, onOverwriteConfirm)
 
 		if type(overwriteBtn) == 'table' and type(overwriteBtn.AddButton) == 'function' then
 			local delBtn = overwriteBtn:AddButton('Delete config', function() end)
-			attachConfirm(delBtn, 'Delete config', 1, onDeleteConfirm)
+			attachConfirm(delBtn, 'Delete config', 1.25, onDeleteConfirm)
 			return
 		end
 
-		task.spawn(function()
-			local rootCandidates = {
-				section and section.Instance,
-				section and section.Container,
-				SaveManager.Library and SaveManager.Library.ScreenGui,
-				game:GetService('CoreGui'),
-			}
+		-- Fallback: no CoreGui/PlayerGui descendant polling
+		local fallback = section:AddButton('Delete config', function() end)
+		attachConfirm(fallback, 'Delete config', 1.25, onDeleteConfirm)
+	end
 
-			local overwriteBtnGui
-			for _ = 1, 20 do
-				for _, root in ipairs(rootCandidates) do
-					if typeof(root) == 'Instance' then
-						for _, desc in ipairs(root:GetDescendants()) do
-							if (desc:IsA('TextButton') or desc:IsA('TextLabel')) and desc.Text == 'Overwrite config' then
-								overwriteBtnGui = desc:IsA('TextButton') and desc or desc:FindFirstAncestorWhichIsA('TextButton')
-								if overwriteBtnGui then break end
-							end
-						end
-					end
-					if overwriteBtnGui then break end
-				end
-				if overwriteBtnGui then break end
-				task.wait(0.05)
-			end
-
-			if not overwriteBtnGui or not overwriteBtnGui.Parent then
-				local fallback = section:AddButton('Delete config', function() end)
-				attachConfirm(fallback, 'Delete config', 1, onDeleteConfirm)
-				return
-			end
-
-			local row = overwriteBtnGui.Parent
-			local deleteBtnGui = overwriteBtnGui:Clone()
-			deleteBtnGui.Name = 'DeleteConfigButton'
-			deleteBtnGui.Text = 'Delete config'
-			deleteBtnGui.Parent = row
-
-			local oSize = overwriteBtnGui.Size
-			overwriteBtnGui.Size = UDim2.new(0.49, 0, oSize.Y.Scale, oSize.Y.Offset)
-			deleteBtnGui.Size = UDim2.new(0.49, 0, oSize.Y.Scale, oSize.Y.Offset)
-			deleteBtnGui.Position = UDim2.new(0.51, 0, oSize.Position.Y.Scale, oSize.Position.Y.Offset)
-
-			if type(getconnections) == 'function' then
-				for _, conn in ipairs(getconnections(overwriteBtnGui.MouseButton1Click)) do
-					conn:Disable()
-				end
-			end
-			overwriteBtnGui.MouseButton1Click:Connect(overwriteTrigger)
-			attachConfirm(deleteBtnGui, 'Delete config', 1, onDeleteConfirm)
-		end)
+	local function notify(library, msg, duration)
+		if library and type(library.Notify) == 'function' then
+			pcall(library.Notify, library, msg, duration)
+		end
 	end
 
 	function SaveManager:BuildConfigSection(tab)
@@ -530,93 +648,119 @@ local SaveManager = {} do
 
 		local section = tab:AddRightGroupbox('Configuration')
 
-		section:AddInput('SaveManager_ConfigName',    { Text = 'Config name' })
-		section:AddDropdown('SaveManager_ConfigList', { Text = 'Config list', Values = self:RefreshConfigList(), AllowNull = true })
+		section:AddInput('SaveManager_ConfigName', { Text = 'Config name' })
+		section:AddDropdown('SaveManager_ConfigList', {
+			Text = 'Config list',
+			Values = self:RefreshConfigList(),
+			AllowNull = true,
+		})
 
 		section:AddDivider()
 
-		section:AddButton('Create config', function()
-			local name = Options.SaveManager_ConfigName.Value
+		local function syncDropdown(values)
+			local listObj = Options and Options.SaveManager_ConfigList
+			if not listObj then return end
+			if type(listObj.SetValues) == 'function' then
+				listObj:SetValues(values)
+			end
+			if type(listObj.SetValue) == 'function' then
+				listObj:SetValue(nil)
+			end
+		end
 
-			if name:gsub(' ', '') == '' then
-				return self.Library:Notify('Invalid config name (empty)', 2)
+		section:AddButton('Create config', function()
+			local name = Options and Options.SaveManager_ConfigName and Options.SaveManager_ConfigName.Value or ''
+			if name:gsub('%s+', '') == '' then
+				return notify(self.Library, 'Invalid config name (empty)', 2)
 			end
 
 			local success, err = self:Save(name)
 			if not success then
-				return self.Library:Notify('Failed to save config: ' .. err)
+				return notify(self.Library, 'Failed to save config: ' .. tostring(err), 3)
 			end
 
-			self.Library:Notify(string.format('Created config %q', name))
-
-			Options.SaveManager_ConfigList:SetValues(self:RefreshConfigList())
-			Options.SaveManager_ConfigList:SetValue(nil)
+			notify(self.Library, string.format('Created config %q', name), 2.5)
+			syncDropdown(self:RefreshConfigList())
 		end):AddButton('Load config', function()
-			local name = Options.SaveManager_ConfigList.Value
-
-			local success, err = self:Load(name)
-			if not success then
-				return self.Library:Notify('Failed to load config: ' .. err)
+			local name = Options and Options.SaveManager_ConfigList and Options.SaveManager_ConfigList.Value
+			if not name then
+				return notify(self.Library, 'No config file is selected', 2.5)
 			end
 
-			self.Library:Notify(string.format('Loaded config %q', name))
+			local ok, err = self:Load(name, function(success, loadErr)
+				if not success then
+					notify(self.Library, 'Failed to load config: ' .. tostring(loadErr), 3)
+				else
+					notify(self.Library, string.format('Loaded config %q', name), 2.5)
+				end
+			end)
+			if not ok then
+				notify(self.Library, 'Failed to load config: ' .. tostring(err), 3)
+			end
 		end)
 
 		local overwriteBtn = section:AddButton('Overwrite config', function() end)
 		addSideBySideDeleteButton(section, overwriteBtn, function()
-			local name = Options.SaveManager_ConfigList.Value
+			local name = Options and Options.SaveManager_ConfigList and Options.SaveManager_ConfigList.Value
 			if not name then
-				return self.Library:Notify('No config file is selected', 2.5)
+				return notify(self.Library, 'No config file is selected', 2.5)
 			end
 
 			local success, err = self:Save(name)
 			if not success then
-				return self.Library:Notify('Failed to overwrite config: ' .. err)
+				return notify(self.Library, 'Failed to overwrite config: ' .. tostring(err), 3)
 			end
 
-			self.Library:Notify(string.format('Overwrote config %q', name))
+			notify(self.Library, string.format('Overwrote config %q', name), 2.5)
 		end, function()
-			local name = Options.SaveManager_ConfigList.Value
+			local name = Options and Options.SaveManager_ConfigList and Options.SaveManager_ConfigList.Value
 			if not name then
-				return self.Library:Notify('No config file is selected', 2.5)
+				return notify(self.Library, 'No config file is selected', 2.5)
 			end
 
 			local success, err = self:Delete(name)
 			if not success then
-				return self.Library:Notify('Failed to delete config: ' .. err)
+				return notify(self.Library, 'Failed to delete config: ' .. tostring(err), 3)
 			end
 
-			self.Library:Notify(string.format('Deleted config %q', name))
-			Options.SaveManager_ConfigList:SetValues(self:RefreshConfigList())
-			Options.SaveManager_ConfigList:SetValue(nil)
+			notify(self.Library, string.format('Deleted config %q', name), 2.5)
+			syncDropdown(self:RefreshConfigList())
 		end)
 
 		section:AddButton('Refresh list', function()
-			Options.SaveManager_ConfigList:SetValues(self:RefreshConfigList())
-			Options.SaveManager_ConfigList:SetValue(nil)
+			syncDropdown(self:RefreshConfigList())
 		end)
 
 		section:AddButton('Set autoload', function()
-			local name = Options.SaveManager_ConfigList.Value
-			if not name then
-				return
+			local name = Options and Options.SaveManager_ConfigList and Options.SaveManager_ConfigList.Value
+			if not name or type(writefile) ~= 'function' then return end
+
+			local ok = pcall(writefile, self.Folder .. '/settings/autoload.txt', name)
+			if ok then
+				if SaveManager.AutoloadLabel then
+					safeCall(SaveManager.AutoloadLabel.SetText, SaveManager.AutoloadLabel, 'Current autoload config: ' .. name)
+				end
+				notify(self.Library, string.format('Set %q to auto load', name), 2.5)
 			end
-			writefile(self.Folder .. '/settings/autoload.txt', name)
-			SaveManager.AutoloadLabel:SetText('Current autoload config: ' .. name)
-			self.Library:Notify(string.format('Set %q to auto load', name))
 		end):AddButton('Remove autoload', function()
-			if isfile(self.Folder .. '/settings/autoload.txt') then
-				delfile(self.Folder .. '/settings/autoload.txt')
+			local autoloadPath = self.Folder .. '/settings/autoload.txt'
+			if type(isfile) == 'function' and type(delfile) == 'function' and isfile(autoloadPath) then
+				pcall(delfile, autoloadPath)
 			end
-			SaveManager.AutoloadLabel:SetText('Current autoload config: none')
-			self.Library:Notify('removed autoload')
+			if SaveManager.AutoloadLabel then
+				safeCall(SaveManager.AutoloadLabel.SetText, SaveManager.AutoloadLabel, 'Current autoload config: none')
+			end
+			notify(self.Library, 'removed autoload', 2.5)
 		end)
 
 		SaveManager.AutoloadLabel = section:AddLabel('Current autoload config: none', true)
 
-		if isfile(self.Folder .. '/settings/autoload.txt') then
-			local name = readfile(self.Folder .. '/settings/autoload.txt')
-			SaveManager.AutoloadLabel:SetText('Current autoload config: ' .. name)
+		local autoloadPath = self.Folder .. '/settings/autoload.txt'
+		if type(isfile) == 'function' and type(readfile) == 'function' and isfile(autoloadPath) then
+			local ok, name = pcall(readfile, autoloadPath)
+			if ok and name and name ~= '' then
+				safeCall(SaveManager.AutoloadLabel.SetText, SaveManager.AutoloadLabel, 'Current autoload config: ' .. name)
+			end
 		end
 
 		section:AddDivider()
@@ -639,84 +783,66 @@ local SaveManager = {} do
 			if trimmed == '' then return end
 			if not force and trimmed == lastAppliedString then return end
 
-			local ok, err = self:ImportString(trimmed)
-			if ok then
-				lastAppliedString = trimmed
-				self.Library:Notify('Applied pasted config!', 2.5)
-			else
-				self.Library:Notify('Invalid config: ' .. tostring(err), 3)
+			local ok, err = self:ImportString(trimmed, function(applied, applyErr)
+				if applied then
+					lastAppliedString = trimmed
+					notify(self.Library, 'Applied pasted config!', 2.5)
+				else
+					notify(self.Library, 'Invalid config: ' .. tostring(applyErr), 3)
+				end
+			end)
+
+			if not ok then
+				notify(self.Library, 'Invalid config: ' .. tostring(err), 3)
 			end
 		end
 
 		section:AddButton('Copy config to clipboard', function()
 			local exported, err = self:ExportString()
 			if not exported then
-				return self.Library:Notify('Export failed: ' .. tostring(err), 3)
+				return notify(self.Library, 'Export failed: ' .. tostring(err), 3)
 			end
 
 			local copied = false
-			if typeof(setclipboard) == 'function' then
+			if type(setclipboard) == 'function' then
 				copied = pcall(setclipboard, exported)
-			elseif typeof(toclipboard) == 'function' then
+			elseif type(toclipboard) == 'function' then
 				copied = pcall(toclipboard, exported)
 			end
 
 			syncingTextbox = true
 			lastAppliedString = exported
-			Options.SaveManager_ConfigString:SetValue(exported)
+			if Options and Options.SaveManager_ConfigString and type(Options.SaveManager_ConfigString.SetValue) == 'function' then
+				pcall(Options.SaveManager_ConfigString.SetValue, Options.SaveManager_ConfigString, exported)
+			end
 			syncingTextbox = false
 
 			if copied then
-				self.Library:Notify('Copied config string to clipboard!', 3)
+				notify(self.Library, 'Copied config string to clipboard!', 3)
 			else
-				self.Library:Notify('Clipboard unavailable; config placed in textbox.', 4)
+				notify(self.Library, 'Clipboard unavailable; config placed in textbox.', 4)
 			end
 		end)
 
 		if configInput and configInput.OnChanged then
 			configInput:OnChanged(function(value)
-				applyConfigString(value, true)
+				applyConfigString(value, false)
 			end)
-		elseif Options.SaveManager_ConfigString and Options.SaveManager_ConfigString.OnChanged then
+		elseif Options and Options.SaveManager_ConfigString and Options.SaveManager_ConfigString.OnChanged then
 			Options.SaveManager_ConfigString:OnChanged(function(value)
-				applyConfigString(value, true)
+				applyConfigString(value, false)
 			end)
 		end
 
-		task.spawn(function()
-			local function findBox(root)
-				for _, desc in ipairs(root:GetDescendants()) do
-					if desc:IsA('TextBox') and desc.PlaceholderText == 'Paste config here...' then
-						return desc
-					end
+		-- Only hook directly if the UI library exposes a TextBox reference; no CoreGui polling
+		local box = configInput and (configInput.Instance or configInput.TextBox or configInput.InputBox)
+		if typeof(box) == 'Instance' and box:IsA('TextBox') then
+			box.FocusLost:Connect(function(enterPressed)
+				if enterPressed then
+					applyConfigString(box.Text, false)
 				end
-			end
-
-			local box = configInput and (configInput.Instance or configInput.TextBox or configInput.InputBox)
-			if not (typeof(box) == 'Instance' and box:IsA('TextBox')) then
-				local players = game:GetService('Players')
-				local lp = players.LocalPlayer
-				local targets = { lp and lp:FindFirstChildOfClass('PlayerGui'), gethui and gethui(), game:GetService('CoreGui') }
-				for _ = 1, 20 do
-					for _, root in ipairs(targets) do
-						if root then
-							box = findBox(root)
-							if box then break end
-						end
-					end
-					if box then break end
-					task.wait(0.1)
-				end
-			end
-
-			if typeof(box) == 'Instance' and box:IsA('TextBox') then
-				box.FocusLost:Connect(function(enterPressed)
-					if enterPressed then
-						applyConfigString(box.Text, true)
-					end
-				end)
-			end
-		end)
+			end)
+		end
 
 		SaveManager:SetIgnoreIndexes({
 			'SaveManager_ConfigList',
@@ -727,5 +853,6 @@ local SaveManager = {} do
 
 	SaveManager:BuildFolderTree()
 end
+
 getgenv().SaveManager = SaveManager
 return SaveManager
