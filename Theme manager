@@ -1,45 +1,65 @@
 local httpService = game:GetService('HttpService')
 
 local B64_CHARS = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/'
-local B64_LOOKUP = {}
+local B64_LOOKUP = table.create(64)
 for i = 1, #B64_CHARS do
 	B64_LOOKUP[B64_CHARS:sub(i, i)] = i - 1
 end
 
+local function safeDecodeJson(raw)
+	local ok, res = pcall(httpService.JSONDecode, httpService, raw)
+	return (ok and type(res) == 'table') and res or {}
+end
+
 local function base64Encode(input)
-	local out = {}
 	local len = #input
+	if len == 0 then return '' end
+
+	local out = table.create(math.ceil(len / 3))
+	local byte = string.byte
+	local sub = string.sub
+	local floor = math.floor
+	local idx = 1
+
 	for i = 1, len, 3 do
-		local b1 = input:byte(i)
-		local b2 = (i + 1 <= len) and input:byte(i + 1) or 0
-		local b3 = (i + 2 <= len) and input:byte(i + 2) or 0
+		local b1 = byte(input, i)
+		local b2 = (i + 1 <= len) and byte(input, i + 1) or 0
+		local b3 = (i + 2 <= len) and byte(input, i + 2) or 0
 
 		local n = b1 * 65536 + b2 * 256 + b3
-		local c1 = math.floor(n / 262144) % 64 + 1
-		local c2 = math.floor(n / 4096) % 64 + 1
-		local c3 = math.floor(n / 64) % 64 + 1
+		local c1 = floor(n / 262144) % 64 + 1
+		local c2 = floor(n / 4096) % 64 + 1
+		local c3 = floor(n / 64) % 64 + 1
 		local c4 = n % 64 + 1
 
-		out[#out + 1] = B64_CHARS:sub(c1, c1)
-		out[#out + 1] = B64_CHARS:sub(c2, c2)
-		out[#out + 1] = (i + 1 <= len) and B64_CHARS:sub(c3, c3) or '='
-		out[#out + 1] = (i + 2 <= len) and B64_CHARS:sub(c4, c4) or '='
+		out[idx] = sub(B64_CHARS, c1, c1)
+			.. sub(B64_CHARS, c2, c2)
+			.. ((i + 1 <= len) and sub(B64_CHARS, c3, c3) or '=')
+			.. ((i + 2 <= len) and sub(B64_CHARS, c4, c4) or '=')
+		idx += 1
 	end
+
 	return table.concat(out)
 end
 
 local function base64Decode(input)
 	local cleaned = input:gsub('[^A-Za-z0-9+/=]', '')
-	if #cleaned == 0 or (#cleaned % 4) ~= 0 then
+	local len = #cleaned
+	if len == 0 or (len % 4) ~= 0 then
 		return nil, 'invalid base64 length'
 	end
 
-	local out = {}
-	for i = 1, #cleaned, 4 do
-		local s1 = cleaned:sub(i, i)
-		local s2 = cleaned:sub(i + 1, i + 1)
-		local s3 = cleaned:sub(i + 2, i + 2)
-		local s4 = cleaned:sub(i + 3, i + 3)
+	local out = table.create(math.ceil(len / 4))
+	local sub = string.sub
+	local char = string.char
+	local floor = math.floor
+	local idx = 1
+
+	for i = 1, len, 4 do
+		local s1 = sub(cleaned, i, i)
+		local s2 = sub(cleaned, i + 1, i + 1)
+		local s3 = sub(cleaned, i + 2, i + 2)
+		local s4 = sub(cleaned, i + 3, i + 3)
 
 		local v1 = B64_LOOKUP[s1]
 		local v2 = B64_LOOKUP[s2]
@@ -54,50 +74,80 @@ local function base64Decode(input)
 		end
 
 		local n = v1 * 262144 + v2 * 4096 + v3 * 64 + v4
-		local b1 = math.floor(n / 65536) % 256
-		local b2 = math.floor(n / 256) % 256
+		local b1 = floor(n / 65536) % 256
+		local b2 = floor(n / 256) % 256
 		local b3 = n % 256
 
-		out[#out + 1] = string.char(b1)
-		if s3 ~= '=' then
-			out[#out + 1] = string.char(b2)
-		end
 		if s4 ~= '=' then
-			out[#out + 1] = string.char(b3)
+			out[idx] = char(b1, b2, b3)
+		elseif s3 ~= '=' then
+			out[idx] = char(b1, b2)
+		else
+			out[idx] = char(b1)
 		end
+		idx += 1
 	end
 
 	return table.concat(out)
 end
 
+local function hasFs(name)
+	local env = getgenv and getgenv() or _G
+	return type(env[name]) == 'function'
+end
+
+local function fsCall(name, ...)
+	if not hasFs(name) then return false, nil end
+	local env = getgenv and getgenv() or _G
+	local ok, res = pcall(env[name], ...)
+	return ok, res
+end
+
+local function sanitizeName(name)
+	if type(name) ~= 'string' then return '' end
+	return name:gsub('[\\/:*?"<>|%.]+', ''):match('^%s*(.-)%s*$') or ''
+end
+
+local THEME_FIELDS = { 'FontColor', 'MainColor', 'AccentColor', 'BackgroundColor', 'OutlineColor' }
+
 local ThemeManager = {} do
 	ThemeManager.Folder = 'LinoriaLibSettings'
 	ThemeManager.Library = nil
+	ThemeManager.SaveManager = nil
+	ThemeManager.DefaultTheme = 'Default'
 	ThemeManager.BuiltInThemes = {
-		['Default'] 			= { 1, httpService:JSONDecode('{"FontColor":"ffffff","MainColor":"181818","AccentColor":"717171","BackgroundColor":"141414","OutlineColor":"1f1f1f"}') },
-		['Primordial'] 			= { 1, httpService:JSONDecode('{"FontColor":"ffffff","MainColor":"181818","AccentColor":"d7a6b0","BackgroundColor":"1f1f1f","OutlineColor":"2a2a2a"}') },
-		['BBot'] 				= { 2, httpService:JSONDecode('{"FontColor":"ffffff","MainColor":"1e1e1e","AccentColor":"7e48a3","BackgroundColor":"232323","OutlineColor":"141414"}') },
-		['Fatality']			= { 3, httpService:JSONDecode('{"FontColor":"ffffff","MainColor":"1e1842","AccentColor":"c50754","BackgroundColor":"191335","OutlineColor":"3c355d"}') },
-		['Jester'] 				= { 4, httpService:JSONDecode('{"FontColor":"ffffff","MainColor":"242424","AccentColor":"db4467","BackgroundColor":"1c1c1c","OutlineColor":"373737"}') },
-		['Mint'] 				= { 5, httpService:JSONDecode('{"FontColor":"ffffff","MainColor":"242424","AccentColor":"3db488","BackgroundColor":"1c1c1c","OutlineColor":"373737"}') },
-		['Tokyo Night'] 		= { 6, httpService:JSONDecode('{"FontColor":"ffffff","MainColor":"191925","AccentColor":"6759b3","BackgroundColor":"16161f","OutlineColor":"323232"}') },
-		['Ubuntu'] 				= { 7, httpService:JSONDecode('{"FontColor":"ffffff","MainColor":"3e3e3e","AccentColor":"e2581e","BackgroundColor":"323232","OutlineColor":"191919"}') },
-		['Quartz'] 				= { 8, httpService:JSONDecode('{"FontColor":"ffffff","MainColor":"232330","AccentColor":"426e87","BackgroundColor":"1d1b26","OutlineColor":"27232f"}') },
-		['Dracula'] 			= { 9, httpService:JSONDecode('{"FontColor":"f8f8f2","MainColor":"282a36","AccentColor":"bd93f9","BackgroundColor":"21222c","OutlineColor":"44475a"}') },
-		['Catppuccin Mocha'] 	= { 10, httpService:JSONDecode('{"FontColor":"cdd6f4","MainColor":"1e1e2e","AccentColor":"b4befe","BackgroundColor":"181825","OutlineColor":"313244"}') },
-		['Nord'] 				= { 11, httpService:JSONDecode('{"FontColor":"eceff4","MainColor":"2e3440","AccentColor":"88c0d0","BackgroundColor":"242933","OutlineColor":"3b4252"}') },
-		['Cyberpunk'] 			= { 12, httpService:JSONDecode('{"FontColor":"e6f1ff","MainColor":"111827","AccentColor":"00f0ff","BackgroundColor":"090d16","OutlineColor":"1e293b"}') },
-		['Crimson'] 			= { 13, httpService:JSONDecode('{"FontColor":"f5eaea","MainColor":"1f1618","AccentColor":"e11d48","BackgroundColor":"140e10","OutlineColor":"362226"}') },
-		['Emerald'] 			= { 14, httpService:JSONDecode('{"FontColor":"ecfdf5","MainColor":"14241d","AccentColor":"10b981","BackgroundColor":"0d1813","OutlineColor":"1f3a2e"}') },
+		['Default']          = { 1, safeDecodeJson('{"FontColor":"ffffff","MainColor":"181818","AccentColor":"717171","BackgroundColor":"141414","OutlineColor":"1f1f1f"}') },
+		['Primordial']       = { 1, safeDecodeJson('{"FontColor":"ffffff","MainColor":"181818","AccentColor":"d7a6b0","BackgroundColor":"1f1f1f","OutlineColor":"2a2a2a"}') },
+		['BBot']             = { 2, safeDecodeJson('{"FontColor":"ffffff","MainColor":"1e1e1e","AccentColor":"7e48a3","BackgroundColor":"232323","OutlineColor":"141414"}') },
+		['Fatality']         = { 3, safeDecodeJson('{"FontColor":"ffffff","MainColor":"1e1842","AccentColor":"c50754","BackgroundColor":"191335","OutlineColor":"3c355d"}') },
+		['Jester']           = { 4, safeDecodeJson('{"FontColor":"ffffff","MainColor":"242424","AccentColor":"db4467","BackgroundColor":"1c1c1c","OutlineColor":"373737"}') },
+		['Mint']             = { 5, safeDecodeJson('{"FontColor":"ffffff","MainColor":"242424","AccentColor":"3db488","BackgroundColor":"1c1c1c","OutlineColor":"373737"}') },
+		['Tokyo Night']      = { 6, safeDecodeJson('{"FontColor":"ffffff","MainColor":"191925","AccentColor":"6759b3","BackgroundColor":"16161f","OutlineColor":"323232"}') },
+		['Ubuntu']           = { 7, safeDecodeJson('{"FontColor":"ffffff","MainColor":"3e3e3e","AccentColor":"e2581e","BackgroundColor":"323232","OutlineColor":"191919"}') },
+		['Quartz']           = { 8, safeDecodeJson('{"FontColor":"ffffff","MainColor":"232330","AccentColor":"426e87","BackgroundColor":"1d1b26","OutlineColor":"27232f"}') },
+		['Dracula']          = { 9, safeDecodeJson('{"FontColor":"f8f8f2","MainColor":"282a36","AccentColor":"bd93f9","BackgroundColor":"21222c","OutlineColor":"44475a"}') },
+		['Catppuccin Mocha'] = { 10, safeDecodeJson('{"FontColor":"cdd6f4","MainColor":"1e1e2e","AccentColor":"b4befe","BackgroundColor":"181825","OutlineColor":"313244"}') },
+		['Nord']             = { 11, safeDecodeJson('{"FontColor":"eceff4","MainColor":"2e3440","AccentColor":"88c0d0","BackgroundColor":"242933","OutlineColor":"3b4252"}') },
+		['Cyberpunk']        = { 12, safeDecodeJson('{"FontColor":"e6f1ff","MainColor":"111827","AccentColor":"00f0ff","BackgroundColor":"090d16","OutlineColor":"1e293b"}') },
+		['Crimson']          = { 13, safeDecodeJson('{"FontColor":"f5eaea","MainColor":"1f1618","AccentColor":"e11d48","BackgroundColor":"140e10","OutlineColor":"362226"}') },
+		['Emerald']          = { 14, safeDecodeJson('{"FontColor":"ecfdf5","MainColor":"14241d","AccentColor":"10b981","BackgroundColor":"0d1813","OutlineColor":"1f3a2e"}') },
 	}
 
-	local THEME_FIELDS = { 'FontColor', 'MainColor', 'AccentColor', 'BackgroundColor', 'OutlineColor' }
 	local applyingScheme = false
 	local updateScheduled = false
+	local applyEpoch = 0
+
+	local function notify(msg, duration)
+		local lib = ThemeManager.Library
+		if lib and type(lib.Notify) == 'function' then
+			pcall(lib.Notify, lib, msg, duration or 3)
+		end
+	end
 
 	function ThemeManager:AttachSaveManager(saveMgr)
-		local mgr = saveMgr or (getgenv and getgenv().SaveManager) or SaveManager
+		local mgr = saveMgr or self.SaveManager or (getgenv and getgenv().SaveManager) or SaveManager
 		if not mgr then return end
+		self.SaveManager = mgr
 
 		if type(mgr.IgnoreThemeSettings) == 'function' then
 			pcall(mgr.IgnoreThemeSettings, mgr)
@@ -109,9 +159,11 @@ local ThemeManager = {} do
 
 	function ThemeManager:CollectScheme()
 		local scheme = {}
-		for _, field in next, THEME_FIELDS do
-			if Options and Options[field] and typeof(Options[field].Value) == 'Color3' then
-				scheme[field] = Options[field].Value:ToHex()
+		local opts = getgenv and getgenv().Options or Options
+		for _, field in ipairs(THEME_FIELDS) do
+			local opt = opts and opts[field]
+			if opt and typeof(opt.Value) == 'Color3' then
+				scheme[field] = opt.Value:ToHex()
 			elseif self.Library and typeof(self.Library[field]) == 'Color3' then
 				scheme[field] = self.Library[field]:ToHex()
 			end
@@ -121,26 +173,29 @@ local ThemeManager = {} do
 
 	function ThemeManager:FlushThemeUpdate()
 		updateScheduled = false
+		local lib = self.Library
+		if not lib then return end
 
+		local opts = getgenv and getgenv().Options or Options
 		local changed = false
-		for _, field in next, THEME_FIELDS do
-			local opt = Options and Options[field]
-			if opt and self.Library and self.Library[field] ~= opt.Value then
-				self.Library[field] = opt.Value
+
+		for _, field in ipairs(THEME_FIELDS) do
+			local opt = opts and opts[field]
+			if opt and typeof(opt.Value) == 'Color3' and lib[field] ~= opt.Value then
+				lib[field] = opt.Value
 				changed = true
 			end
 		end
 
-		if self.Library then
-			if self.Library.AccentColor and self.Library.GetDarkerColor then
-				local dark = self.Library:GetDarkerColor(self.Library.AccentColor)
-				if self.Library.AccentColorDark ~= dark then
-					self.Library.AccentColorDark = dark
-				end
+		if typeof(lib.AccentColor) == 'Color3' and type(lib.GetDarkerColor) == 'function' then
+			local ok, dark = pcall(lib.GetDarkerColor, lib, lib.AccentColor)
+			if ok and typeof(dark) == 'Color3' and lib.AccentColorDark ~= dark then
+				lib.AccentColorDark = dark
 			end
-			if changed and self.Library.UpdateColorsUsingRegistry then
-				self.Library:UpdateColorsUsingRegistry()
-			end
+		end
+
+		if changed and type(lib.UpdateColorsUsingRegistry) == 'function' then
+			pcall(lib.UpdateColorsUsingRegistry, lib)
 		end
 	end
 
@@ -149,7 +204,12 @@ local ThemeManager = {} do
 			return
 		end
 		updateScheduled = true
+		local epoch = applyEpoch
 		task.defer(function()
+			if epoch ~= applyEpoch then
+				updateScheduled = false
+				return
+			end
 			self:FlushThemeUpdate()
 		end)
 	end
@@ -159,31 +219,44 @@ local ThemeManager = {} do
 			return false, 'invalid theme format'
 		end
 
+		applyEpoch += 1
 		applyingScheme = true
-		for _, field in next, THEME_FIELDS do
+		updateScheduled = false
+
+		local lib = self.Library
+		local opts = getgenv and getgenv().Options or Options
+		local changed = false
+
+		for _, field in ipairs(THEME_FIELDS) do
 			local hex = scheme[field]
 			if type(hex) == 'string' then
 				local ok, color = pcall(Color3.fromHex, hex:gsub('^#', ''))
 				if ok and typeof(color) == 'Color3' then
-					if self.Library then
-						self.Library[field] = color
+					if lib and lib[field] ~= color then
+						lib[field] = color
+						changed = true
 					end
-					if Options and Options[field] then
-						Options[field]:SetValueRGB(color)
+					local opt = opts and opts[field]
+					if opt and type(opt.SetValueRGB) == 'function' and opt.Value ~= color then
+						pcall(opt.SetValueRGB, opt, color)
 					end
 				end
 			end
 		end
+
 		applyingScheme = false
 
-		updateScheduled = false
-		self:FlushThemeUpdate()
+		if changed then
+			self:FlushThemeUpdate()
+		end
 		return true
 	end
 
 	function ThemeManager:ExportThemeString()
+		local opts = getgenv and getgenv().Options or Options
+		local nameOpt = opts and opts.ThemeManager_CustomThemeName
 		local payload = {
-			name = (Options and Options.ThemeManager_CustomThemeName and Options.ThemeManager_CustomThemeName.Value) or 'Custom',
+			name = (nameOpt and type(nameOpt.Value) == 'string' and nameOpt.Value ~= '' and nameOpt.Value) or 'Custom',
 			scheme = self:CollectScheme(),
 		}
 		local ok, encoded = pcall(httpService.JSONEncode, httpService, payload)
@@ -207,7 +280,7 @@ local ThemeManager = {} do
 		if trimmed:sub(1, 5) == 'THM1:' then
 			local decodedB64, b64Err = base64Decode(trimmed:sub(6))
 			if not decodedB64 then
-				return false, 'base64 error: ' .. b64Err
+				return false, 'base64 error: ' .. tostring(b64Err)
 			end
 			jsonText = decodedB64
 		elseif trimmed:sub(1, 1) == '{' then
@@ -228,100 +301,136 @@ local ThemeManager = {} do
 			return false, err
 		end
 
-		if type(decoded.name) == 'string' and decoded.name ~= '' and Options and Options.ThemeManager_CustomThemeName then
-			pcall(function()
-				Options.ThemeManager_CustomThemeName:SetValue(decoded.name)
-			end)
+		local opts = getgenv and getgenv().Options or Options
+		local nameOpt = opts and opts.ThemeManager_CustomThemeName
+		if type(decoded.name) == 'string' and decoded.name ~= '' and nameOpt and type(nameOpt.SetValue) == 'function' then
+			pcall(nameOpt.SetValue, nameOpt, decoded.name)
 		end
 
 		return true
 	end
 
 	function ThemeManager:ApplyTheme(theme)
+		if type(theme) ~= 'string' or theme == '' then return end
 		local customThemeData = self:GetCustomTheme(theme)
-		local data = customThemeData or self.BuiltInThemes[theme]
-		if not data then return end
-
-		local scheme = customThemeData or data[2]
+		local builtIn = self.BuiltInThemes[theme]
+		local scheme = customThemeData or (builtIn and builtIn[2])
+		if not scheme then return end
 		self:ApplySchemeTable(scheme)
 	end
 
 	function ThemeManager:LoadDefault()
-		local theme = 'Default'
-		local content = isfile(self.Folder .. '/themes/default.txt') and readfile(self.Folder .. '/themes/default.txt')
+		local opts = getgenv and getgenv().Options or Options
+		local listOpt = opts and opts.ThemeManager_ThemeList
+		local defaultPath = self.Folder .. '/themes/default.txt'
 
-		local isDefault = true
-		if content then
-			if self.BuiltInThemes[content] then
-				theme = content
-			elseif self:GetCustomTheme(content) then
-				theme = content
-				isDefault = false
+		local theme = self.DefaultTheme or 'Default'
+		local exists, isFile = fsCall('isfile', defaultPath)
+		if exists and isFile then
+			local ok, content = fsCall('readfile', defaultPath)
+			if ok and type(content) == 'string' then
+				content = content:match('^%s*(.-)%s*$')
+				if content ~= '' then
+					if self.BuiltInThemes[content] or self:GetCustomTheme(content) then
+						theme = content
+					end
+				end
 			end
-		elseif self.BuiltInThemes[self.DefaultTheme] then
-			theme = self.DefaultTheme
 		end
 
-		if isDefault then
-			Options.ThemeManager_ThemeList:SetValue(theme)
+		if self.BuiltInThemes[theme] then
+			if listOpt and type(listOpt.SetValue) == 'function' then
+				pcall(listOpt.SetValue, listOpt, theme)
+			end
+			self:ApplyTheme(theme)
 		else
 			self:ApplyTheme(theme)
 		end
 	end
 
 	function ThemeManager:SaveDefault(theme)
-		writefile(self.Folder .. '/themes/default.txt', theme)
+		if type(theme) ~= 'string' or theme == '' then return end
+		fsCall('writefile', self.Folder .. '/themes/default.txt', theme)
 	end
 
 	function ThemeManager:CreateThemeManager(groupbox)
-		groupbox:AddLabel('Background color'):AddColorPicker('BackgroundColor', { Default = self.Library.BackgroundColor })
-		groupbox:AddLabel('Main color'):AddColorPicker('MainColor', { Default = self.Library.MainColor })
-		groupbox:AddLabel('Accent color'):AddColorPicker('AccentColor', { Default = self.Library.AccentColor })
-		groupbox:AddLabel('Outline color'):AddColorPicker('OutlineColor', { Default = self.Library.OutlineColor })
-		groupbox:AddLabel('Font color'):AddColorPicker('FontColor', { Default = self.Library.FontColor })
+		local lib = self.Library
+		local opts = getgenv and getgenv().Options or Options
+
+		groupbox:AddLabel('Background color'):AddColorPicker('BackgroundColor', { Default = lib.BackgroundColor })
+		groupbox:AddLabel('Main color'):AddColorPicker('MainColor', { Default = lib.MainColor })
+		groupbox:AddLabel('Accent color'):AddColorPicker('AccentColor', { Default = lib.AccentColor })
+		groupbox:AddLabel('Outline color'):AddColorPicker('OutlineColor', { Default = lib.OutlineColor })
+		groupbox:AddLabel('Font color'):AddColorPicker('FontColor', { Default = lib.FontColor })
 
 		local ThemesArray = {}
-		for Name, _ in next, self.BuiltInThemes do
-			table.insert(ThemesArray, Name)
+		for name in pairs(self.BuiltInThemes) do
+			ThemesArray[#ThemesArray + 1] = name
 		end
-
-		table.sort(ThemesArray, function(a, b) return self.BuiltInThemes[a][1] < self.BuiltInThemes[b][1] end)
+		table.sort(ThemesArray, function(a, b)
+			return self.BuiltInThemes[a][1] < self.BuiltInThemes[b][1]
+		end)
 
 		groupbox:AddDivider()
 		groupbox:AddDropdown('ThemeManager_ThemeList', { Text = 'Theme list', Values = ThemesArray, Default = 1 })
 
 		groupbox:AddButton('Set as default', function()
-			self:SaveDefault(Options.ThemeManager_ThemeList.Value)
-			self.Library:Notify(string.format('Set default theme to %q', Options.ThemeManager_ThemeList.Value))
+			local cur = opts.ThemeManager_ThemeList and opts.ThemeManager_ThemeList.Value
+			if type(cur) == 'string' and cur ~= '' then
+				self:SaveDefault(cur)
+				notify(string.format('Set default theme to %q', cur))
+			end
 		end)
 
-		Options.ThemeManager_ThemeList:OnChanged(function()
-			self:ApplyTheme(Options.ThemeManager_ThemeList.Value)
-		end)
+		if opts.ThemeManager_ThemeList and opts.ThemeManager_ThemeList.OnChanged then
+			opts.ThemeManager_ThemeList:OnChanged(function(value)
+				local selected = value or opts.ThemeManager_ThemeList.Value
+				self:ApplyTheme(selected)
+			end)
+		end
 
 		groupbox:AddDivider()
 		groupbox:AddInput('ThemeManager_CustomThemeName', { Text = 'Custom theme name' })
-		groupbox:AddDropdown('ThemeManager_CustomThemeList', { Text = 'Custom themes', Values = self:ReloadCustomThemes(), AllowNull = true, Default = 1 })
+		groupbox:AddDropdown('ThemeManager_CustomThemeList', {
+			Text = 'Custom themes',
+			Values = self:ReloadCustomThemes(),
+			AllowNull = true,
+			Default = 1,
+		})
 		groupbox:AddDivider()
 
 		groupbox:AddButton('Save theme', function()
-			self:SaveCustomTheme(Options.ThemeManager_CustomThemeName.Value)
-
-			Options.ThemeManager_CustomThemeList:SetValues(self:ReloadCustomThemes())
-			Options.ThemeManager_CustomThemeList:SetValue(nil)
+			local nameOpt = opts.ThemeManager_CustomThemeName
+			local name = nameOpt and nameOpt.Value or ''
+			if self:SaveCustomTheme(name) then
+				local listOpt = opts.ThemeManager_CustomThemeList
+				if listOpt then
+					listOpt:SetValues(self:ReloadCustomThemes())
+					listOpt:SetValue(nil)
+				end
+			end
 		end):AddButton('Load theme', function()
-			self:ApplyTheme(Options.ThemeManager_CustomThemeList.Value)
+			local listOpt = opts.ThemeManager_CustomThemeList
+			local selected = listOpt and listOpt.Value
+			if type(selected) == 'string' and selected ~= '' then
+				self:ApplyTheme(selected)
+			end
 		end)
 
 		groupbox:AddButton('Refresh list', function()
-			Options.ThemeManager_CustomThemeList:SetValues(self:ReloadCustomThemes())
-			Options.ThemeManager_CustomThemeList:SetValue(nil)
+			local listOpt = opts.ThemeManager_CustomThemeList
+			if listOpt then
+				listOpt:SetValues(self:ReloadCustomThemes())
+				listOpt:SetValue(nil)
+			end
 		end)
 
 		groupbox:AddButton('Set as default', function()
-			if Options.ThemeManager_CustomThemeList.Value ~= nil and Options.ThemeManager_CustomThemeList.Value ~= '' then
-				self:SaveDefault(Options.ThemeManager_CustomThemeList.Value)
-				self.Library:Notify(string.format('Set default theme to %q', Options.ThemeManager_CustomThemeList.Value))
+			local listOpt = opts.ThemeManager_CustomThemeList
+			local selected = listOpt and listOpt.Value
+			if type(selected) == 'string' and selected ~= '' then
+				self:SaveDefault(selected)
+				notify(string.format('Set default theme to %q', selected))
 			end
 		end)
 
@@ -345,45 +454,45 @@ local ThemeManager = {} do
 			local ok, err = self:ImportThemeString(trimmed)
 			if ok then
 				lastAppliedString = trimmed
-				self.Library:Notify('Applied pasted theme!', 2.5)
+				notify('Applied pasted theme!', 2.5)
 			else
-				self.Library:Notify('Invalid theme: ' .. tostring(err), 3)
+				notify('Invalid theme: ' .. tostring(err), 3)
 			end
 		end
 
 		groupbox:AddButton('Copy theme to clipboard', function()
 			local exported, err = self:ExportThemeString()
 			if not exported then
-				return self.Library:Notify('Export failed: ' .. tostring(err), 3)
+				return notify('Export failed: ' .. tostring(err), 3)
 			end
 
 			local copied = false
-			if typeof(setclipboard) == 'function' then
-				copied = pcall(setclipboard, exported)
-			elseif typeof(toclipboard) == 'function' then
-				copied = pcall(toclipboard, exported)
+			local env = getgenv and getgenv() or _G
+			if type(env.setclipboard) == 'function' then
+				copied = pcall(env.setclipboard, exported)
+			elseif type(env.toclipboard) == 'function' then
+				copied = pcall(env.toclipboard, exported)
 			end
 
 			syncingTextbox = true
 			lastAppliedString = exported
-			if Options.ThemeManager_ThemeString then
-				Options.ThemeManager_ThemeString:SetValue(exported)
+			local strOpt = opts.ThemeManager_ThemeString
+			if strOpt and type(strOpt.SetValue) == 'function' then
+				pcall(strOpt.SetValue, strOpt, exported)
 			end
 			syncingTextbox = false
 
 			if copied then
-				self.Library:Notify('Copied theme string to clipboard!', 3)
+				notify('Copied theme string to clipboard!', 3)
 			else
-				self.Library:Notify('Clipboard unavailable; theme placed in textbox.', 4)
+				notify('Clipboard unavailable; theme placed in textbox.', 4)
 			end
 		end)
 
-		if themeInput and themeInput.OnChanged then
-			themeInput:OnChanged(function(value)
-				applyThemeString(value, true)
-			end)
-		elseif Options.ThemeManager_ThemeString and Options.ThemeManager_ThemeString.OnChanged then
-			Options.ThemeManager_ThemeString:OnChanged(function(value)
+		local changeTarget = (themeInput and themeInput.OnChanged and themeInput)
+			or (opts.ThemeManager_ThemeString and opts.ThemeManager_ThemeString.OnChanged and opts.ThemeManager_ThemeString)
+		if changeTarget then
+			changeTarget:OnChanged(function(value)
 				applyThemeString(value, true)
 			end)
 		end
@@ -394,61 +503,74 @@ local ThemeManager = {} do
 			self:ThemeUpdate()
 		end
 
-		for _, field in next, THEME_FIELDS do
-			local opt = Options[field]
+		for _, field in ipairs(THEME_FIELDS) do
+			local opt = opts[field]
 			if opt and opt.OnChanged then
 				opt:OnChanged(UpdateTheme)
 			end
 		end
 
-		self:AttachSaveManager()
+		self:AttachSaveManager(self.SaveManager)
 	end
 
 	function ThemeManager:GetCustomTheme(file)
-		local path = self.Folder .. '/themes/' .. file
-		if not isfile(path) then
+		if type(file) ~= 'string' or file == '' then return nil end
+		local safe = sanitizeName(file:gsub('%.json$', '')) .. '.json'
+		if safe == '.json' then return nil end
+
+		local path = self.Folder .. '/themes/' .. safe
+		local okExists, exists = fsCall('isfile', path)
+		if not (okExists and exists) then
 			return nil
 		end
 
-		local data = readfile(path)
-		local success, decoded = pcall(httpService.JSONDecode, httpService, data)
-		if not success then
+		local okRead, data = fsCall('readfile', path)
+		if not (okRead and type(data) == 'string') then
 			return nil
 		end
 
-		return decoded
+		local okJson, decoded = pcall(httpService.JSONDecode, httpService, data)
+		return (okJson and type(decoded) == 'table') and decoded or nil
 	end
 
 	function ThemeManager:SaveCustomTheme(file)
-		if file:gsub(' ', '') == '' then
-			return self.Library:Notify('Invalid file name for theme (empty)', 3)
+		local safe = sanitizeName(file)
+		if safe == '' then
+			notify('Invalid file name for theme (empty)', 3)
+			return false
 		end
 
 		local theme = self:CollectScheme()
-		writefile(self.Folder .. '/themes/' .. file .. '.json', httpService:JSONEncode(theme))
+		local okJson, encoded = pcall(httpService.JSONEncode, httpService, theme)
+		if not okJson then
+			notify('Failed to encode theme', 3)
+			return false
+		end
+
+		local okWrite = fsCall('writefile', self.Folder .. '/themes/' .. safe .. '.json', encoded)
+		if not okWrite then
+			notify('Failed to write theme file', 3)
+			return false
+		end
+		return true
 	end
 
 	function ThemeManager:ReloadCustomThemes()
-		local list = listfiles(self.Folder .. '/themes')
+		local dir = self.Folder .. '/themes'
+		local okList, list = fsCall('listfiles', dir)
+		if not (okList and type(list) == 'table') then
+			return {}
+		end
 
 		local out = {}
-		for i = 1, #list do
-			local file = list[i]
-			if file:sub(-5) == '.json' then
-				local pos = file:find('.json', 1, true)
-				local char = file:sub(pos, pos)
-
-				while char ~= '/' and char ~= '\\' and char ~= '' do
-					pos = pos - 1
-					char = file:sub(pos, pos)
-				end
-
-				if char == '/' or char == '\\' then
-					table.insert(out, file:sub(pos + 1))
+		for _, file in ipairs(list) do
+			if type(file) == 'string' and file:sub(-5):lower() == '.json' then
+				local name = file:match('([^/\\]+)$')
+				if name and name ~= '' then
+					out[#out + 1] = name
 				end
 			end
 		end
-
 		return out
 	end
 
@@ -457,27 +579,31 @@ local ThemeManager = {} do
 	end
 
 	function ThemeManager:BuildFolderTree()
-		local paths = {}
+		if not hasFs('isfolder') or not hasFs('makefolder') then
+			return
+		end
 
+		local paths = {}
 		local parts = self.Folder:split('/')
 		for idx = 1, #parts do
 			paths[#paths + 1] = table.concat(parts, '/', 1, idx)
 		end
+		paths[#paths + 1] = self.Folder .. '/themes'
+		paths[#paths + 1] = self.Folder .. '/settings'
 
-		table.insert(paths, self.Folder .. '/themes')
-		table.insert(paths, self.Folder .. '/settings')
-
-		for i = 1, #paths do
-			local str = paths[i]
-			if not isfolder(str) then
-				makefolder(str)
+		for _, path in ipairs(paths) do
+			local ok, isDir = fsCall('isfolder', path)
+			if ok and not isDir then
+				fsCall('makefolder', path)
 			end
 		end
 	end
 
 	function ThemeManager:SetFolder(folder)
-		self.Folder = folder
-		self:BuildFolderTree()
+		if type(folder) == 'string' and folder ~= '' then
+			self.Folder = folder
+			self:BuildFolderTree()
+		end
 	end
 
 	function ThemeManager:CreateGroupBox(tab)
@@ -487,8 +613,7 @@ local ThemeManager = {} do
 
 	function ThemeManager:ApplyToTab(tab)
 		assert(self.Library, 'Must set ThemeManager.Library first!')
-		local groupbox = self:CreateGroupBox(tab)
-		self:CreateThemeManager(groupbox)
+		self:CreateThemeManager(self:CreateGroupBox(tab))
 	end
 
 	function ThemeManager:ApplyToGroupbox(groupbox)
@@ -497,12 +622,9 @@ local ThemeManager = {} do
 	end
 
 	function ThemeManager:Use(library, folder, target, saveManager)
-		if library then
-			self:SetLibrary(library)
-		end
-		if folder then
-			self:SetFolder(folder)
-		end
+		if library then self:SetLibrary(library) end
+		if saveManager then self.SaveManager = saveManager end
+		if folder then self:SetFolder(folder) end
 		if target then
 			if type(target) == 'table' and type(target.AddLeftGroupbox) == 'function' then
 				self:ApplyToTab(target)
@@ -510,7 +632,7 @@ local ThemeManager = {} do
 				self:ApplyToGroupbox(target)
 			end
 		end
-		self:AttachSaveManager(saveManager)
+		self:AttachSaveManager(self.SaveManager)
 		return self
 	end
 
