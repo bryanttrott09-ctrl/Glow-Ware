@@ -163,6 +163,7 @@ local SaveManager = {} do
 	SaveManager._applyingToken = 0
 	SaveManager._configCache = {}
 	SaveManager._blackoutOverlays = {}
+	SaveManager._blackoutHidden = {}
 	SaveManager._isEncryptedActive = false
 
 	function SaveManager:SetEncryptedBlackout(enabled)
@@ -170,21 +171,36 @@ local SaveManager = {} do
 			pcall(function() self._blackoutOverlays[i]:Destroy() end)
 			self._blackoutOverlays[i] = nil
 		end
+		for i = #self._blackoutHidden, 1, -1 do
+			local rec = self._blackoutHidden[i]
+			self._blackoutHidden[i] = nil
+			if rec and typeof(rec.inst) == 'Instance' and rec.inst.Parent then
+				pcall(function() rec.inst.Visible = rec.wasVisible end)
+			end
+		end
 		self._isEncryptedActive = enabled == true
 		if not enabled then return end
 		local tabs = self.Tabs or (self.Library and self.Library.Tabs) or (type(getgenv) == 'function' and getgenv().GwTabs) or rawget(_G, 'GwTabs')
 		if type(tabs) ~= 'table' then return end
 		for tabName, tabObj in pairs(tabs) do
 			if tabName ~= 'Settings' and tabName ~= 'Automation' and type(tabObj) == 'table' then
-				local holder = tabObj.Container or tabObj.Frame or tabObj.Holder or tabObj.TabFrame
+				local holder = tabObj.TabFrame or tabObj.Container or tabObj.Frame or tabObj.Holder
 				if typeof(holder) == 'Instance' and holder:IsA('GuiObject') then
+					local hasLayout = holder:FindFirstChildOfClass('UIListLayout') or holder:FindFirstChildOfClass('UIGridLayout')
+					for _, child in ipairs(holder:GetChildren()) do
+						if child:IsA('GuiObject') and child.Name ~= 'GwEncryptedBlackout' then
+							table.insert(self._blackoutHidden, { inst = child, wasVisible = child.Visible })
+							child.Visible = false
+						end
+					end
 					local cover = Instance.new('Frame')
 					cover.Name = 'GwEncryptedBlackout'
-					cover.Size = UDim2.fromScale(1, 1)
+					cover.Size = hasLayout and UDim2.fromScale(1, 1) or UDim2.new(1, 24, 1, 24)
+					cover.Position = hasLayout and UDim2.fromOffset(0, 0) or UDim2.fromOffset(-12, -12)
 					cover.BackgroundColor3 = Color3.fromRGB(0, 0, 0)
 					cover.BackgroundTransparency = 0
 					cover.BorderSizePixel = 0
-					cover.ZIndex = 9999
+					cover.ZIndex = 99999
 					cover.Active = true
 					cover.Parent = holder
 					table.insert(self._blackoutOverlays, cover)
